@@ -149,6 +149,7 @@ pub fn ui_system(
     folks: Query<(&Transform, &world::folk::Citizen)>,
     jobs: Query<&world::chores::Job>,
     asm: Res<world::Assembly>,
+    mut cine: ResMut<crate::cine::Cine>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
     if !*init {
@@ -167,6 +168,11 @@ pub fn ui_system(
             menu(&ctx, &mut action, can_continue, &mut hud, &mut net);
             hud.over_ui = true;
         }
+        Screen::Cine => {
+            hud.free = ctx.viewport_rect();
+            cine_overlay(&ctx, &cine);
+            hud.over_ui = true;
+        }
         Screen::Play => {
             hud.free = ctx.viewport_rect();
             let rects = play(&ctx, &s.game, &mut hud, &plots, &mut cmds, &mut speed, &mut selected, &mut action, &net, &mut toast);
@@ -176,6 +182,9 @@ pub fn ui_system(
             }
             gathering(&ctx, &asm);
             tutorial(&ctx, &mut hud, &s.game, selected, &mut speed, &cmds);
+            if cine.playing {
+                cine_overlay(&ctx, &cine);
+            }
             hud.over_ui = ctx.is_pointer_over_egui();
         }
     }
@@ -203,6 +212,10 @@ pub fn ui_system(
             if action == Action::Tutorial || !hud.tut_seen {
                 hud.tut = Some(0);
                 hud.show_manage = true;
+            }
+            if action == Action::NewGame {
+                cine.play(crate::cine::intro(), true);
+                hud.screen = Screen::Cine;
             }
         }
         Action::Resume => hud.screen = Screen::Play,
@@ -436,7 +449,9 @@ fn play(
                 ui.add(egui::ProgressBar::new((v / 100.0) as f32).fill(col).desired_height(8.0).desired_width(ui.available_width()));
             });
         }
-        let warn = if g.starving {
+        let warn = if !g.lit {
+            Some(("Генератор холоден: огонь не разведён", Color32::from_rgb(244, 128, 120)))
+        } else if g.starving {
             Some(("Голод: еда закончилась", Color32::from_rgb(244, 128, 120)))
         } else if g.heat > 0 && !g.fuel_ok {
             Some(("Генератор встал: нет угля", Color32::from_rgb(244, 128, 120)))
@@ -451,17 +466,33 @@ fn play(
             ui.colored_label(c, RichText::new(t).size(13.0));
         }
         ui.add_space(2.0);
-        ui.label(small("Генератор"));
-        ui.horizontal(|ui| {
-            let names = ["Выкл", "Обыч.", "Усил.", "Макс."];
-            for l in 0..4 {
-                let burn = sim::HEAT_BURN[l] * (0.5 + total / 90.0);
-                let tip = format!("{}: +{:.0}°C, {:.1} угля/ч", HEAT_NAMES[l], HEAT_BONUS[l], burn);
-                if ui.selectable_label(g.heat == l, names[l]).on_hover_text(tip).clicked() {
-                    cmds.push(Cmd::Heat(l));
+        if g.lit {
+            ui.label(small("Генератор"));
+            ui.horizontal(|ui| {
+                let names = ["Выкл", "Обыч.", "Усил.", "Макс."];
+                for l in 0..4 {
+                    let burn = sim::HEAT_BURN[l] * (0.5 + total / 90.0);
+                    let tip = format!("{}: +{:.0}°C, {:.1} угля/ч", HEAT_NAMES[l], HEAT_BONUS[l], burn);
+                    if ui.selectable_label(g.heat == l, names[l]).on_hover_text(tip).clicked() {
+                        cmds.push(Cmd::Heat(l));
+                    }
                 }
+            });
+        } else {
+            ui.label(small("Огонь не разведён"));
+            let can = g.can_ignite();
+            let b = ui.add_enabled(
+                can,
+                egui::Button::new(RichText::new(format!("Развести огонь · {:.0} дер.", sim::IGNITE_WOOD)).strong())
+                    .fill(Color32::from_rgb(196, 112, 48)),
+            );
+            if b.clicked() {
+                cmds.push(Cmd::Ignite);
             }
-        });
+            if !can {
+                ui.label(small(format!("Нужно {:.0} дерева", sim::IGNITE_WOOD)));
+            }
+        }
     });
 
     // --- справа: рабочие, развитие, законы (по желанию) ---
@@ -659,8 +690,9 @@ fn play(
 
 // ---------- обучение ----------
 /// (заголовок, текст, нужно ли действие игрока, что подсвечивать: 0 верх, 1 город, 2 управление, 3 постройки, 9 ничего)
-const STEPS: [(&str, &str, bool, usize); 8] = [
+const STEPS: [(&str, &str, bool, usize); 9] = [
     ("Добро пожаловать во Frostbound", "Мир замёрз, а ваш город держится на одном генераторе. Нужно продержаться 60 дней и пережить пять бурь. Покажу основы за минуту. Игра пока на паузе.", false, 9),
+    ("Разожгите огонь", "Генератор холоден. Нажмите «Развести огонь» слева — это стоит дерева. Пока огня нет, в городе мороз.", true, 1),
     ("Тепло и запасы", "Сверху: день, температура снаружи и в городе, запасы угля, дерева, еды и стали. Когда уголь или еда подходят к концу, рядом появляются часы, на которые их хватит.", false, 0),
     ("Генератор", "Слева выбирается режим генератора. Чем он сильнее, тем теплее и тем больше уходит угля. Перед бурей повышайте режим заранее.", false, 1),
     ("Постройте здание", "Выберите здание внизу, например «Шахта» (клавиша Q). Шахта даёт уголь для генератора.", true, 3),
@@ -675,14 +707,15 @@ fn tutorial(ctx: &egui::Context, hud: &mut Hud, g: &Game, selected: Option<Kind>
     if cmds.iter().any(|c| matches!(c, Cmd::Auto)) {
         hud.did_auto = true;
     }
-    if step <= 2 {
+    if step <= 3 {
         *speed = 0;
     }
     let (title, text, wait, hl) = STEPS[step];
     let done = match step {
-        3 => selected.is_some(),
-        4 => g.used() > hud.tut_base,
-        5 => hud.did_auto,
+        1 => g.lit,
+        4 => selected.is_some(),
+        5 => g.used() > hud.tut_base,
+        6 => hud.did_auto,
         _ => false,
     };
     let mut next = wait && done;
@@ -725,14 +758,67 @@ fn tutorial(ctx: &egui::Context, hud: &mut Hud, g: &Game, selected: Option<Kind>
         hud.tut = None;
         hud.tut_seen = true;
         crate::mark_tutorial_seen();
-        if *speed == 0 && step <= 2 {
+        if *speed == 0 && step <= 3 {
             *speed = 1;
         }
     } else if next {
         hud.tut = Some(step + 1);
-        if step + 1 == 3 {
+        if step + 1 == 4 {
             *speed = 1;
             hud.tut_base = g.used();
         }
     }
+}
+
+// ---------- катсцены ----------
+/// Кинополосы, заголовок с подписью и точки-кадры поверх мира.
+fn cine_overlay(ctx: &egui::Context, cine: &crate::cine::Cine) {
+    let Some(sh) = cine.current() else { return };
+    let vp = ctx.viewport_rect();
+    let top = 52.0;
+    let bot = 112.0;
+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("cine_bars")));
+    p.rect_filled(egui::Rect::from_min_size(vp.min, egui::vec2(vp.width(), top)), 0.0, Color32::BLACK);
+    p.rect_filled(egui::Rect::from_min_size(egui::pos2(vp.min.x, vp.max.y - bot), egui::vec2(vp.width(), bot)), 0.0, Color32::BLACK);
+    let a = (cine.t / 0.45).clamp(0.0, 1.0);
+    let ta = (a * 255.0) as u8;
+    let cx = vp.center().x;
+    let lines = wrap(&sh.text, 86);
+    let mut ty = vp.max.y - 26.0;
+    for l in lines.iter().rev() {
+        p.text(egui::pos2(cx, ty), Align2::CENTER_BOTTOM, l, egui::FontId::proportional(17.0), Color32::from_rgba_unmultiplied(198, 212, 234, ta));
+        ty -= 22.0;
+    }
+    let title_pos = egui::pos2(cx, ty - 8.0);
+    p.text(title_pos + egui::vec2(1.5, 1.5), Align2::CENTER_BOTTOM, &sh.title, egui::FontId::proportional(30.0), Color32::from_rgba_unmultiplied(0, 0, 0, (170.0 * a) as u8));
+    p.text(title_pos, Align2::CENTER_BOTTOM, &sh.title, egui::FontId::proportional(30.0), Color32::from_rgba_unmultiplied(236, 242, 255, ta));
+    let (i, n) = cine.progress();
+    if n > 1 {
+        for k in 0..n {
+            let col = if k == i { ACCENT } else { Color32::from_rgba_unmultiplied(255, 255, 255, 70) };
+            let x = vp.max.x - 24.0 - (n - 1 - k) as f32 * 14.0;
+            p.rect_filled(egui::Rect::from_min_size(egui::pos2(x, vp.min.y + 21.0), egui::vec2(10.0, 10.0)), 2.0, col);
+        }
+    }
+    let hint = if cine.intro { "Пропустить · Esc" } else { "Esc — продолжить игру" };
+    p.text(egui::pos2(vp.min.x + 24.0, vp.min.y + 26.0), Align2::LEFT_CENTER, hint, egui::FontId::proportional(13.0), Color32::from_rgba_unmultiplied(190, 204, 226, 170));
+}
+
+/// Перенос подписи по словам: длинные строки не влезают в кадр одной строкой.
+fn wrap(text: &str, max: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for w in text.split(' ') {
+        if !cur.is_empty() && cur.chars().count() + 1 + w.chars().count() > max {
+            out.push(std::mem::take(&mut cur));
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(w);
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
 }

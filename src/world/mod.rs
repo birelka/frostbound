@@ -117,11 +117,7 @@ pub struct Plots {
 }
 impl Plots {
     pub fn new() -> Self {
-        let mut s = vec![None; N_PLOTS];
-        s[0] = Some(Kind::B(0));
-        s[2] = Some(Kind::B(1));
-        s[4] = Some(Kind::B(2));
-        Plots { slots: s, shown: vec![None; N_PLOTS], ents: vec![None; N_PLOTS] }
+        Plots { slots: vec![None; N_PLOTS], shown: vec![None; N_PLOTS], ents: vec![None; N_PLOTS] }
     }
     /// Раскладка участков одной строкой: '.' — пусто, 0..5 — здание, 6 — часовня.
     pub fn encode(&self) -> String {

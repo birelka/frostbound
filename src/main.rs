@@ -1,3 +1,4 @@
+mod cine;
 mod hud;
 mod net;
 mod world;
@@ -15,6 +16,8 @@ use world::{Kind, Plots};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Screen {
     Menu,
+    /// Идёт пролог: мир на паузе, камерой управляет катсцена.
+    Cine,
     Play,
 }
 
@@ -52,8 +55,15 @@ pub struct Hud {
 }
 impl Hud {
     fn new(autoplay: bool) -> Self {
+        let intro = std::env::var("FB_INTRO").is_ok();
         Hud {
-            screen: if autoplay { Screen::Play } else { Screen::Menu },
+            screen: if intro {
+                Screen::Cine
+            } else if autoplay {
+                Screen::Play
+            } else {
+                Screen::Menu
+            },
             selected: None,
             hover: None,
             free: egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1440.0, 880.0)),
@@ -169,6 +179,10 @@ fn main() {
         })
         .unwrap_or_default();
     let exit_at = std::env::var("FB_EXIT_AT").ok().and_then(|v| v.parse::<f32>().ok());
+    let mut cine0 = cine::Cine::default();
+    if std::env::var("FB_INTRO").is_ok() {
+        cine0.play(cine::intro(), true);
+    }
 
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -181,9 +195,14 @@ fn main() {
         }))
         .add_plugins(EguiPlugin::default())
         .insert_resource(ClearColor(Color::srgb(0.05, 0.07, 0.10)))
-        .insert_resource(Sess { game: Game::new(), speed: if autoplay { 4 } else { 1 }, acc: 0.0 })
+        .insert_resource(Sess {
+            game: Game::new(),
+            speed: std::env::var("FB_SPEED").ok().and_then(|v| v.parse().ok()).unwrap_or(if autoplay { 4 } else { 1 }),
+            acc: 0.0,
+        })
         .insert_resource(Hud::new(autoplay))
         .insert_resource(net::Net::new())
+        .insert_resource(cine0)
         .insert_resource(Plots::new())
         .insert_resource(Rng(0x2545F4914F6CDD1D))
         .insert_resource(Shots(shots))
@@ -223,6 +242,8 @@ fn main() {
                 world::obstacles.after(world::reconcile),
                 world::chores::jobs.after(world::citizens),
                 world::chores::move_marker.after(world::chores::jobs),
+                cine::tick.before(camera),
+                cine::watch.after(world::reconcile),
             ),
         )
         .add_systems(EguiPrimaryContextPass, hud::ui_system)
@@ -455,9 +476,21 @@ fn camera(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     mut hud: ResMut<Hud>,
+    cine: Res<cine::Cine>,
     mut cam: Query<&mut Transform, With<Camera3d>>,
 ) {
     let dt = time.delta_secs();
+    if let Some(sh) = cine.current() {
+        let focus = Vec3::new(sh.target.x, 2.5, sh.target.y);
+        let yaw = sh.yaw + (cine.t * 0.42).sin() * 0.035;
+        let pitch = (sh.pitch + (cine.t * 0.31).cos() * 0.012).clamp(0.12, 1.45);
+        let off = Vec3::new(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos()) * sh.dist;
+        if let Ok(mut tr) = cam.single_mut() {
+            tr.translation = focus + off;
+            tr.look_at(focus, Vec3::Y);
+        }
+        return;
+    }
     let yaw = hud.yaw;
     let fwd = Vec3::new(-yaw.cos(), 0.0, -yaw.sin());
     let right = Vec3::new(yaw.sin(), 0.0, -yaw.cos());

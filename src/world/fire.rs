@@ -287,7 +287,7 @@ pub fn update_fire(
     mut flames: Query<(&Flame, &mut Transform), Without<Glow>>,
     mut lights: Query<(&FireLight, &mut PointLight)>,
     mut glow: Query<(&mut Glow, &mut Transform, &mut MeshMaterial3d<StandardMaterial>), Without<Flame>>,
-    mut core: Query<&mut MeshMaterial3d<StandardMaterial>, (With<Core>, Without<Glow>)>,
+    core: Query<&mut MeshMaterial3d<StandardMaterial>, (With<Core>, Without<Glow>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let g = &s.game;
@@ -299,14 +299,14 @@ pub fn update_fire(
 
     for (f, mut tr) in &mut flames {
         let flick = 1.0 + 0.17 * (t * 8.5 + f.phase).sin() + 0.09 * (t * 19.0 + f.phase * 2.1).sin();
-        let live = if lit { 1.0 } else { 0.12 };
+        let live = if lit { 1.0 } else { 0.0 };
         tr.scale = Vec3::new(f.base * flick * live, f.tall * flick * live, f.base * flick * live);
         tr.rotation = Quat::from_rotation_y(t * 1.6 + f.phase);
         tr.translation.y = 0.45 + 0.06 * (t * 6.0 + f.phase).sin();
     }
     for (l, mut pl) in &mut lights {
         let flick = 1.0 + 0.1 * (t * 7.3).sin() + 0.06 * (t * 17.1).sin();
-        let k = if l.generator { if lit { 0.4 + heat * 0.3 } else { 0.004 } } else { 1.0 };
+        let k = if lit { if l.generator { 0.4 + heat * 0.3 } else { 1.0 } } else { 0.004 };
         pl.intensity = l.base * k * flick;
         pl.color = if lit { c(255, 168 - (heat * 8.0) as u8, 82) } else { c(120, 90, 70) };
     }
@@ -320,7 +320,7 @@ pub fn update_fire(
         tr.scale = Vec3::splat(r);
         if let Some(mut m) = materials.get_mut(&mat.0) {
             // AlphaMode::Add игнорирует альфу — яркость зашита в RGB.
-            let a = if lit { 1.0 } else { 0.18 };
+            let a = if lit { 1.0 } else { 0.0 };
             let (rgb, k) = match gl.0 {
                 0 => ([1.0, 0.52, 0.18], (0.13 + 0.08 * warm) * a),
                 1 => ([1.0, 0.71, 0.32], 0.12 * a),
@@ -329,13 +329,14 @@ pub fn update_fire(
             m.base_color = Color::linear_rgba(rgb[0] * k, rgb[1] * k, rgb[2] * k, 1.0);
         }
     }
-    if let Ok(mat) = core.single_mut() {
+    // Угли общие на все кострища: пока огонь не разожжён, они тёмные.
+    if let Some(mat) = core.iter().next() {
         if let Some(mut m) = materials.get_mut(&mat.0) {
             let f = 1.0 + 0.12 * (t * 5.0).sin();
             m.emissive = if lit {
                 LinearRgba::rgb(1.15 * f, 0.4 * f * (0.6 + heat * 0.16), 0.09 * f)
             } else {
-                LinearRgba::rgb(0.22, 0.06, 0.03)
+                LinearRgba::rgb(0.02, 0.008, 0.004)
             };
         }
     }

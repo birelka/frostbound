@@ -15,6 +15,8 @@ pub const BLD_INFO: [&str; 6] = [
     "лечит больных",
 ];
 pub const CAP: u32 = 5; // рабочих на одно здание
+/// Дерево на разжение огня: с этого начинается каждая новая игра.
+pub const IGNITE_WOOD: f64 = 30.0;
 pub const HEAT_NAMES: [&str; 4] = ["Выключен", "Обычный", "Усиленный", "Перегрузка"];
 pub const HEAT_BONUS: [f64; 4] = [0.0, 20.0, 32.0, 45.0]; // °C сверху от уличной
 pub const HEAT_BURN: [f64; 4] = [0.0, 7.0, 13.0, 22.0]; // угля в час при 60 жителях
@@ -54,6 +56,7 @@ pub enum Cmd {
     Build(usize),
     Chapel,
     Heat(usize),
+    Ignite,
     Upgrade(usize),
     Insulate,
     Overtime,
@@ -75,6 +78,8 @@ pub struct Game {
     pub work: [u32; 6],
     pub chapel: u32,
     pub heat: usize,
+    /// Огонь разожжён. До этого генератор холодный и тепло не даёт.
+    pub lit: bool,
     pub insul: u32,
     pub up: [bool; 3],
     pub overtime: bool,
@@ -115,31 +120,38 @@ impl Game {
         let mut g = Game {
             ticks: 0,
             hour: 0.0,
-            res: [220.0, 160.0, 260.0, 30.0],
+            res: [0.0, 200.0, 220.0, 0.0],
             healthy: 60.0,
             sick: 0.0,
             dead: 0.0,
-            hope: 60.0,
-            disc: 10.0,
-            count: [1, 1, 1, 0, 0, 0],
-            work: [5, 5, 5, 0, 0, 0],
+            hope: 55.0,
+            disc: 8.0,
+            count: [0; 6],
+            work: [0; 6],
             chapel: 0,
-            heat: 1,
+            heat: 0,
+            lit: false,
             insul: 0,
             up: [false; 3],
             overtime: false,
             soup: false,
             t_out: outdoor(0.0),
             t_in: 0.0,
-            fuel_ok: true,
+            fuel_ok: false,
             starving: false,
             state: State::Play,
             log: vec![],
             last_dead: 0.0,
         };
-        g.t_in = g.t_out + HEAT_BONUS[1];
-        g.note("Генератор запущен. Продержитесь 60 дней: бури будут всё злее.".into());
+        g.t_in = g.t_out;
+        g.note("Генератор холодный, огонь не разведён. Люди ждут в темноте.".into());
+        g.note("Разведите огонь и добудьте уголь, пока мороз не забрал своё.".into());
         g
+    }
+
+    /// Хватает ли дерева, чтобы разжечь огонь (пока он ещё не горит).
+    pub fn can_ignite(&self) -> bool {
+        !self.lit && self.res[1] >= IGNITE_WOOD
     }
 
     pub fn note(&mut self, s: String) {
@@ -259,7 +271,14 @@ impl Game {
                     self.note("Построена часовня: люди чуть увереннее смотрят вперёд.".into());
                 }
             }
-            Cmd::Heat(l) if l < 4 => self.heat = l,
+            Cmd::Heat(l) if l < 4 && self.lit => self.heat = l,
+            Cmd::Ignite if !self.lit => {
+                if self.pay((IGNITE_WOOD, 0.0)) {
+                    self.lit = true;
+                    self.heat = 1;
+                    self.note("Огонь разожжён: генератор гудит, в город вернулось тепло.".into());
+                }
+            }
             Cmd::Upgrade(i) if i < 3 && !self.up[i] => {
                 if self.pay((UPGRADES[i].1, UPGRADES[i].2)) {
                     self.up[i] = true;
@@ -301,7 +320,7 @@ impl Game {
         if food > 0.0 {
             give(2, need(self, 2, food), &mut left);
         }
-        if self.res[0] > 80.0 {
+        if self.res[0] > 80.0 || (self.count[4] > 0 && self.res[3] < 30.0 && self.res[0] > 40.0) {
             give(4, CAP * self.count[4], &mut left);
         }
         give(1, CAP * self.count[1], &mut left);
@@ -327,7 +346,7 @@ impl Game {
 
         // генератор
         let burn = self.burn_per_hour() * DT;
-        self.fuel_ok = self.heat > 0 && self.res[0] >= burn;
+        self.fuel_ok = self.lit && self.heat > 0 && self.res[0] >= burn;
         if self.fuel_ok {
             self.res[0] -= burn;
         } else if self.heat > 0 {
@@ -437,6 +456,16 @@ pub fn bot_step(g: &mut Game) {
     if g.ticks % 10 != 0 {
         return;
     }
+    // Холодный старт: сначала огонь, затем лесопилка и шахты — огню нужно чем гореть.
+    if !g.lit {
+        g.apply(Cmd::Ignite);
+    }
+    if g.count[1] == 0 {
+        g.apply(Cmd::Build(1));
+    }
+    if g.lit && g.count[0] < 2 {
+        g.apply(Cmd::Build(0));
+    }
     let want = (1..4)
         .find(|&l| outdoor(g.hour + 4.0) + HEAT_BONUS[l] + 4.0 * g.insul as f64 >= -10.0)
         .unwrap_or(3);
@@ -446,9 +475,9 @@ pub fn bot_step(g: &mut Game) {
     for i in 0..3 {
         g.apply(Cmd::Upgrade(i));
     }
-    const TIERS: [(usize, u32); 14] = [
-        (0, 2), (2, 2), (1, 2), (5, 1), (4, 1), (0, 3), (2, 3),
-        (4, 2), (3, 1), (0, 4), (1, 3), (2, 4), (0, 5), (5, 2),
+    const TIERS: [(usize, u32); 16] = [
+        (0, 2), (1, 2), (2, 1), (4, 1), (2, 2), (5, 1), (0, 3), (2, 3),
+        (4, 2), (3, 1), (0, 4), (1, 3), (2, 4), (0, 5), (5, 2), (0, 6),
     ];
     for &(b, n) in &TIERS {
         if g.count[b] < n {
@@ -490,6 +519,38 @@ mod tests {
         let g = run(false);
         eprintln!("idle: {:?} day {}", g.state, g.day());
         assert!(matches!(g.state, State::Lost(_)));
+    }
+
+    #[test]
+    fn cold_start_needs_ignition() {
+        let mut g = Game::new();
+        assert!(!g.lit);
+        assert_eq!(g.heat, 0);
+        assert_eq!(g.cold_level(), 2);
+        assert!(g.used() == 0 && g.total() > 0.0);
+        g.apply(Cmd::Heat(3));
+        assert_eq!(g.heat, 0, "без огня режим генератора не переключается");
+        g.apply(Cmd::Ignite);
+        assert!(g.lit);
+        assert_eq!(g.heat, 1);
+        g.apply(Cmd::Heat(3));
+        assert_eq!(g.heat, 3);
+        g.res[0] = 500.0;
+        g.tick();
+        assert!(g.fuel_ok);
+        assert!(g.t_in > g.t_out);
+    }
+
+    #[test]
+    fn ignition_costs_wood() {
+        let mut g = Game::new();
+        g.res[1] = IGNITE_WOOD - 1.0;
+        g.apply(Cmd::Ignite);
+        assert!(!g.lit);
+        g.res[1] = IGNITE_WOOD;
+        g.apply(Cmd::Ignite);
+        assert!(g.lit);
+        assert!(g.res[1] < 1.0);
     }
 }
 
@@ -536,6 +597,7 @@ impl Game {
                 self.soup as u64,
                 self.fuel_ok as u64,
                 self.starving as u64,
+                self.lit as u64,
                 code,
             ]
             .iter()
@@ -555,7 +617,7 @@ impl Game {
         let nums: Vec<f64> = parts[0].split(' ').filter_map(|v| v.parse().ok()).collect();
         let arrs: Vec<f64> = parts[1].split(' ').filter_map(|v| v.parse().ok()).collect();
         let misc: Vec<u64> = parts[2].split(' ').filter_map(|v| v.parse().ok()).collect();
-        if nums.len() != 10 || arrs.len() != 4 + 6 + 6 + 3 || misc.len() != 8 {
+        if nums.len() != 10 || arrs.len() != 4 + 6 + 6 + 3 || misc.len() != 9 {
             return false;
         }
         self.ticks = nums[0] as u64;
@@ -585,7 +647,8 @@ impl Game {
         self.soup = misc[4] != 0;
         self.fuel_ok = misc[5] != 0;
         self.starving = misc[6] != 0;
-        self.state = match misc[7] {
+        self.lit = misc[7] != 0;
+        self.state = match misc[8] {
             1 => State::Won,
             2 => State::Lost(parts[3].to_string()),
             _ => State::Play,
@@ -602,6 +665,7 @@ impl Cmd {
             Cmd::Build(b) => format!("B {b}"),
             Cmd::Chapel => "K".into(),
             Cmd::Heat(l) => format!("H {l}"),
+            Cmd::Ignite => "G".into(),
             Cmd::Upgrade(i) => format!("U {i}"),
             Cmd::Insulate => "I".into(),
             Cmd::Overtime => "O".into(),
@@ -618,6 +682,7 @@ impl Cmd {
             "B" => Cmd::Build(n()? as usize),
             "K" => Cmd::Chapel,
             "H" => Cmd::Heat(n()? as usize),
+            "G" => Cmd::Ignite,
             "U" => Cmd::Upgrade(n()? as usize),
             "I" => Cmd::Insulate,
             "O" => Cmd::Overtime,
@@ -644,7 +709,7 @@ mod net_tests {
     }
     #[test]
     fn cmd_roundtrip() {
-        for c in [Cmd::Assign(2, -5), Cmd::Build(3), Cmd::Chapel, Cmd::Heat(2), Cmd::Upgrade(1), Cmd::Insulate, Cmd::Overtime, Cmd::Soup, Cmd::Auto] {
+        for c in [Cmd::Assign(2, -5), Cmd::Build(3), Cmd::Chapel, Cmd::Heat(2), Cmd::Ignite, Cmd::Upgrade(1), Cmd::Insulate, Cmd::Overtime, Cmd::Soup, Cmd::Auto] {
             let d = Cmd::decode(&c.encode()).unwrap();
             assert_eq!(c.encode(), d.encode());
         }
