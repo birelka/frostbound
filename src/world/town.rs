@@ -1,0 +1,635 @@
+//! Город: объёмные здания, палатки, участки застройки, индикаторы рабочих и тревог.
+use super::geom::*;
+use super::{Art, Kind, N_PLOTS, PLOT_R, Plots, plot_pos, plot_ring, ring_unlocked};
+use crate::{Hud, Screen, Sess};
+use bevy::prelude::*;
+use std::f32::consts::{PI, TAU};
+
+const WOOD: [u8; 3] = [138, 96, 58];
+const WOOD_D: [u8; 3] = [96, 66, 42];
+const PLANK: [u8; 3] = [176, 130, 84];
+const STONE: [u8; 3] = [110, 116, 130];
+const STONE_D: [u8; 3] = [74, 80, 92];
+const SLATE: [u8; 3] = [58, 62, 74];
+const BRICK: [u8; 3] = [122, 82, 70];
+const STEEL: [u8; 3] = [146, 154, 168];
+const COAL: [u8; 3] = [32, 34, 40];
+const SNOW: [u8; 3] = [240, 247, 255];
+const CREAM: [u8; 3] = [232, 226, 208];
+const RED: [u8; 3] = [206, 62, 56];
+const GOLD: [u8; 3] = [240, 196, 92];
+const CANVAS: [u8; 3] = [164, 128, 92];
+
+fn walls(b: &mut MeshBuf, m: &Mesh, w: f32, h: f32, d: f32, x: f32, z: f32, col: Color) {
+    b.sized(m, Vec3::new(x, h / 2.0 + 0.3, z), Vec3::new(w, h, d), col);
+}
+fn roof(b: &mut MeshBuf, prism: &Mesh, bm: &Mesh, w: f32, d: f32, h: f32, y: f32, x: f32, z: f32, col: Color) {
+    b.at(prism, Vec3::new(x, y, z), col);
+    roof_snow(b, bm, w, d, h, y, x, z, c(SNOW[0], SNOW[1], SNOW[2]));
+}
+
+/// Светящиеся вставки: 0 — тёплое окно, 1 — стекло теплицы.
+pub fn glow_boxes(kind: Kind) -> Vec<(Vec3, Vec3, u8)> {
+    let w = |x: f32, y: f32, z: f32, sx: f32, sy: f32| (Vec3::new(x, y, z), Vec3::new(sx, sy, 0.12), 0u8);
+    match kind {
+        Kind::B(0) => vec![w(-1.7, 1.9, 2.21, 0.7, 0.7), w(0.5, 1.9, 2.21, 0.7, 0.7)],
+        Kind::B(1) => vec![w(-1.6, 2.0, 1.21, 0.8, 0.7), w(0.6, 2.0, 1.21, 0.8, 0.7), w(2.0, 2.0, 1.21, 0.6, 0.7)],
+        Kind::B(2) => vec![w(-1.0, 1.7, 1.11, 0.65, 0.65)],
+        Kind::B(3) => vec![
+            (Vec3::new(0.0, 1.75, 0.0), Vec3::new(5.3, 2.3, 3.5), 1),
+            (Vec3::new(0.0, 3.05, 0.0), Vec3::new(5.0, 0.9, 3.2), 1),
+        ],
+        Kind::B(4) => vec![w(-1.5, 2.2, 2.01, 0.75, 0.8), w(0.4, 2.2, 2.01, 0.75, 0.8)],
+        Kind::B(5) => vec![w(-1.3, 1.9, 1.91, 0.7, 0.8), w(1.3, 1.9, 1.91, 0.7, 0.8)],
+        Kind::Chapel => vec![
+            (Vec3::new(0.0, 2.1, 2.51), Vec3::new(0.9, 1.7, 0.12), 0),
+            (Vec3::new(0.0, 4.6, -1.69), Vec3::new(0.6, 1.0, 0.12), 0),
+        ],
+        _ => vec![],
+    }
+}
+
+/// Где висит фонарь у двери.
+pub fn lamp_pos(kind: Kind) -> Vec3 {
+    match kind {
+        Kind::B(0) => Vec3::new(0.7, 2.1, 2.34),
+        Kind::B(1) => Vec3::new(0.25, 2.2, 1.34),
+        Kind::B(2) => Vec3::new(-0.1, 1.9, 1.24),
+        Kind::B(3) => Vec3::new(2.7, 2.7, 2.07),
+        Kind::B(4) => Vec3::new(2.0, 2.0, 2.14),
+        Kind::B(_) => Vec3::new(1.1, 2.1, 2.04),
+        Kind::Chapel => Vec3::new(1.0, 2.3, 3.04),
+    }
+}
+
+/// Мелкие детали: рамы, переплёты, подоконники со снегом, ставни, фонарь и сугробы у стен.
+fn dress(b: &mut MeshBuf, bm: &Mesh, ico: &Mesh, kind: Kind) {
+    let wood_d = c(WOOD_D[0], WOOD_D[1], WOOD_D[2]);
+    let snow = c(SNOW[0], SNOW[1], SNOW[2]);
+    let shutter = c(104, 62, 50);
+    for (pos, size, mat) in glow_boxes(kind) {
+        if mat != 0 || size.z > 0.2 || pos.z < 0.0 {
+            continue;
+        }
+        let (sx, sy) = (size.x, size.y);
+        b.sized(bm, pos, Vec3::new(sx + 0.2, sy + 0.2, 0.1), wood_d);
+        b.sized(bm, pos, Vec3::new(0.07, sy, 0.17), wood_d);
+        b.sized(bm, pos, Vec3::new(sx, 0.07, 0.17), wood_d);
+        b.sized(bm, pos + Vec3::new(0.0, -sy / 2.0 - 0.17, 0.08), Vec3::new(sx + 0.4, 0.09, 0.26), wood_d);
+        b.sized(bm, pos + Vec3::new(0.0, -sy / 2.0 - 0.1, 0.09), Vec3::new(sx + 0.3, 0.06, 0.2), snow);
+        for sd in [-1.0f32, 1.0] {
+            b.sized(bm, pos + Vec3::new(sd * (sx / 2.0 + 0.26), 0.0, 0.03), Vec3::new(0.24, sy + 0.12, 0.08), shutter);
+        }
+    }
+    let lp = lamp_pos(kind);
+    b.sized(bm, lp + Vec3::new(0.0, 0.0, -0.1), Vec3::new(0.06, 0.06, 0.2), wood_d);
+    b.sized(bm, lp + Vec3::new(0.0, 0.2, 0.0), Vec3::new(0.32, 0.06, 0.32), wood_d);
+    b.sized(bm, lp + Vec3::new(0.0, -0.18, 0.0), Vec3::new(0.27, 0.05, 0.27), wood_d);
+    b.sized(bm, lp + Vec3::new(0.0, 0.25, 0.0), Vec3::new(0.2, 0.05, 0.2), snow);
+    let kc = match kind {
+        Kind::B(i) => i as i32,
+        Kind::Chapel => 6,
+    };
+    for k in 0..10 {
+        let a = TAU * k as f32 / 10.0 + hash(k, kc) * 0.3;
+        let (w, h) = (1.3 + hash(k, kc + 9) * 0.9, 0.5 + hash(k + 3, kc) * 0.35);
+        b.add(
+            ico,
+            Transform::from_xyz(a.cos() * 3.7, 0.3, a.sin() * 3.35).with_rotation(Quat::from_rotation_y(a)).with_scale(Vec3::new(w, h, w * 0.85)),
+            snow,
+        );
+    }
+}
+
+pub fn building_mesh(kind: Kind, bm: &Mesh, cone: &Mesh, cyl: &Mesh, ico: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let wood = c(WOOD[0], WOOD[1], WOOD[2]);
+    let wood_d = c(WOOD_D[0], WOOD_D[1], WOOD_D[2]);
+    let plank = c(PLANK[0], PLANK[1], PLANK[2]);
+    let stone = c(STONE[0], STONE[1], STONE[2]);
+    let stone_d = c(STONE_D[0], STONE_D[1], STONE_D[2]);
+    let slate = c(SLATE[0], SLATE[1], SLATE[2]);
+    let brick = c(BRICK[0], BRICK[1], BRICK[2]);
+    let steel = c(STEEL[0], STEEL[1], STEEL[2]);
+    let coal = c(COAL[0], COAL[1], COAL[2]);
+    let snow = c(SNOW[0], SNOW[1], SNOW[2]);
+    let cream = c(CREAM[0], CREAM[1], CREAM[2]);
+    let red = c(RED[0], RED[1], RED[2]);
+    let gold = c(GOLD[0], GOLD[1], GOLD[2]);
+    let dark = c(20, 18, 18);
+
+    b.sized(bm, Vec3::new(0.0, 0.15, 0.0), Vec3::new(7.4, 0.3, 6.6), stone_d);
+    b.sized(bm, Vec3::new(0.0, 0.32, 0.0), Vec3::new(7.0, 0.1, 6.2), snow);
+
+    let prism = |w: f32, d: f32, h: f32| prism_mesh(w, d, h);
+    match kind {
+        Kind::B(0) => {
+            walls(&mut b, bm, 4.6, 2.8, 3.6, -0.6, 0.4, stone);
+            for k in 0..3 {
+                b.sized(bm, Vec3::new(-0.6, 0.9 + k as f32 * 0.9, 2.22), Vec3::new(4.6, 0.12, 0.06), stone_d);
+            }
+            let p = prism(5.0, 4.0, 1.3);
+            roof(&mut b, &p, bm, 5.0, 4.0, 1.3, 3.1, -0.6, 0.4, slate);
+            b.sized(bm, Vec3::new(-0.6, 1.2, 2.25), Vec3::new(1.7, 2.1, 0.3), wood_d);
+            b.sized(bm, Vec3::new(-0.6, 1.05, 2.42), Vec3::new(1.3, 1.8, 0.1), dark);
+            for sx in [-1.0f32, 1.0] {
+                for sz in [-1.0f32, 1.0] {
+                    b.sized(bm, Vec3::new(2.3 + sx * 0.85, 3.4, -0.6 + sz * 0.85), Vec3::new(0.22, 6.5, 0.22), wood_d);
+                }
+            }
+            for y in [2.2f32, 4.4] {
+                b.sized(bm, Vec3::new(2.3, y, -0.6), Vec3::new(1.9, 0.16, 0.16), wood);
+                b.sized(bm, Vec3::new(2.3, y, -0.6), Vec3::new(0.16, 0.16, 1.9), wood);
+            }
+            b.add(&Torus::new(0.72, 0.95).mesh().build(), Transform::from_xyz(2.3, 6.4, -0.6).with_rotation(Quat::from_rotation_x(PI / 2.0)), steel);
+            b.sized(bm, Vec3::new(2.3, 6.4, -0.6), Vec3::new(0.14, 0.14, 1.9), steel);
+            b.add(cone, Transform::from_xyz(-2.7, 0.3, -1.7).with_scale(Vec3::new(2.6, 1.2, 2.6)), coal);
+            b.add(cone, Transform::from_xyz(-2.0, 0.3, -2.4).with_scale(Vec3::new(1.7, 0.8, 1.7)), coal);
+            b.sized(bm, Vec3::new(-2.3, 2.0, -1.0), Vec3::new(0.62, 3.4, 0.62), brick);
+            b.sized(bm, Vec3::new(-2.3, 3.75, -1.0), Vec3::new(0.8, 0.2, 0.8), stone_d);
+        }
+        Kind::B(1) => {
+            walls(&mut b, bm, 5.4, 3.0, 3.4, 0.0, -0.5, wood);
+            for k in 0..4 {
+                b.sized(bm, Vec3::new(0.0, 0.75 + k as f32 * 0.72, 1.22), Vec3::new(5.4, 0.14, 0.06), plank);
+            }
+            let p = prism(5.8, 3.8, 1.2);
+            roof(&mut b, &p, bm, 5.8, 3.8, 1.2, 3.3, 0.0, -0.5, wood_d);
+            for row in 0..3 {
+                for i in 0..3 {
+                    b.add(
+                        cyl,
+                        Transform::from_xyz(-2.3 + i as f32 * 0.62, 0.55 + row as f32 * 0.56, 2.1)
+                            .with_rotation(Quat::from_rotation_z(PI / 2.0))
+                            .with_scale(Vec3::new(0.56, 2.6, 0.56)),
+                        if (row + i) % 2 == 0 { wood_d } else { wood },
+                    );
+                }
+            }
+            b.sized(bm, Vec3::new(2.5, 0.9, 1.7), Vec3::new(0.2, 1.5, 0.2), wood_d);
+            b.add(cyl, Transform::from_xyz(2.5, 1.7, 1.7).with_rotation(Quat::from_rotation_x(PI / 2.0)).with_scale(Vec3::new(1.7, 0.1, 1.7)), steel);
+            b.add(cyl, Transform::from_xyz(2.5, 1.7, 1.7).with_rotation(Quat::from_rotation_x(PI / 2.0)).with_scale(Vec3::new(0.4, 0.16, 0.4)), stone_d);
+            b.sized(bm, Vec3::new(1.9, 2.3, -1.9), Vec3::new(0.6, 4.0, 0.6), brick);
+            b.sized(bm, Vec3::new(1.9, 4.35, -1.9), Vec3::new(0.78, 0.2, 0.78), stone_d);
+            b.sized(bm, Vec3::new(-1.0, 1.1, 1.24), Vec3::new(1.1, 1.9, 0.14), wood_d);
+        }
+        Kind::B(2) => {
+            walls(&mut b, bm, 3.4, 2.4, 3.0, -1.0, -0.4, wood);
+            let p = prism(3.8, 3.4, 1.1);
+            roof(&mut b, &p, bm, 3.8, 3.4, 1.1, 2.7, -1.0, -0.4, wood_d);
+            b.sized(bm, Vec3::new(-1.0, 1.0, 1.12), Vec3::new(0.9, 1.7, 0.12), wood_d);
+            b.add(cone, Transform::from_xyz(2.0, 0.3, 1.1).with_scale(Vec3::new(3.0, 2.4, 3.0)), c(CANVAS[0], CANVAS[1], CANVAS[2]));
+            b.add(cone, Transform::from_xyz(2.0, 1.85, 1.1).with_scale(Vec3::new(1.5, 0.9, 1.5)), snow);
+            b.add(cone, Transform::from_xyz(2.0, 0.35, 2.35).with_scale(Vec3::new(0.9, 1.4, 0.5)), dark);
+            for sx in [-1.0f32, 1.0] {
+                b.sized(bm, Vec3::new(1.9 + sx * 1.1, 1.3, -2.0), Vec3::new(0.14, 2.3, 0.14), wood_d);
+            }
+            b.sized(bm, Vec3::new(1.9, 2.35, -2.0), Vec3::new(2.4, 0.12, 0.12), wood_d);
+            for k in 0..3 {
+                b.sized(bm, Vec3::new(1.2 + k as f32 * 0.7, 1.85, -2.0), Vec3::new(0.22, 0.9, 0.06), c(150, 110, 90));
+            }
+            b.sized(bm, Vec3::new(-2.6, 0.6, 1.9), Vec3::new(0.9, 0.9, 0.9), plank);
+            b.sized(bm, Vec3::new(-2.6, 1.35, 1.9), Vec3::new(0.75, 0.6, 0.75), wood_d);
+        }
+        Kind::B(3) => {
+            for sx in [-1.0f32, 1.0] {
+                for sz in [-1.0f32, 1.0] {
+                    b.sized(bm, Vec3::new(sx * 2.7, 1.6, sz * 1.85), Vec3::new(0.18, 2.6, 0.18), steel);
+                }
+            }
+            for k in 0..4 {
+                b.sized(bm, Vec3::new(-2.0 + k as f32 * 1.35, 1.6, 1.85), Vec3::new(0.12, 2.6, 0.12), steel);
+                b.sized(bm, Vec3::new(-2.0 + k as f32 * 1.35, 1.6, -1.85), Vec3::new(0.12, 2.6, 0.12), steel);
+            }
+            b.sized(bm, Vec3::new(0.0, 2.95, 0.0), Vec3::new(5.6, 0.16, 3.9), steel);
+            let p = prism(5.6, 3.9, 1.0);
+            b.at(&p, Vec3::new(0.0, 3.0, 0.0), steel);
+            roof_snow(&mut b, bm, 5.6, 3.9, 1.0, 3.0, 0.0, 0.0, snow);
+            for k in 0..3 {
+                b.sized(bm, Vec3::new(-1.7 + k as f32 * 1.7, 0.65, 0.0), Vec3::new(1.2, 0.5, 2.6), c(70, 96, 66));
+                b.add(ico, Transform::from_xyz(-1.7 + k as f32 * 1.7, 1.05, 0.0).with_scale(Vec3::new(1.0, 0.7, 2.2)), c(76, 168, 96));
+            }
+            b.sized(bm, Vec3::new(2.9, 1.4, -1.0), Vec3::new(0.5, 2.2, 0.5), brick);
+        }
+        Kind::B(4) => {
+            walls(&mut b, bm, 5.2, 3.4, 4.0, 0.0, 0.0, c(86, 96, 118));
+            for k in 0..4 {
+                b.sized(bm, Vec3::new(0.0, 0.8 + k as f32 * 0.85, 2.02), Vec3::new(5.2, 0.1, 0.05), stone_d);
+            }
+            let p = prism(5.6, 4.4, 1.2);
+            roof(&mut b, &p, bm, 5.6, 4.4, 1.2, 3.7, 0.0, 0.0, slate);
+            b.sized(bm, Vec3::new(2.0, 2.8, -1.4), Vec3::new(0.85, 5.2, 0.85), brick);
+            b.sized(bm, Vec3::new(2.0, 5.45, -1.4), Vec3::new(1.05, 0.22, 1.05), stone_d);
+            b.add(&Torus::new(0.62, 0.86).mesh().build(), Transform::from_xyz(-2.0, 2.3, 2.06).with_rotation(Quat::from_rotation_x(PI / 2.0)), steel);
+            for k in 0..6 {
+                let a = k as f32 * TAU / 6.0;
+                b.sized(bm, Vec3::new(-2.0 + a.cos() * 0.95, 2.3 + a.sin() * 0.95, 2.06), Vec3::new(0.22, 0.22, 0.14), steel);
+            }
+            b.sized(bm, Vec3::new(1.4, 0.75, 2.5), Vec3::new(1.0, 0.5, 0.6), stone_d);
+            b.sized(bm, Vec3::new(1.4, 1.1, 2.5), Vec3::new(0.7, 0.24, 0.4), steel);
+            for k in 0..3 {
+                b.rot(bm, Vec3::new(-2.6 + k as f32 * 0.22, 1.0, -2.3), Vec3::new(0.1, 1.7, 1.1), Quat::from_rotation_z(0.22), steel);
+            }
+        }
+        Kind::B(5) => {
+            walls(&mut b, bm, 4.8, 3.0, 3.8, 0.0, 0.0, c(236, 240, 246));
+            let p = prism(5.2, 4.2, 1.1);
+            roof(&mut b, &p, bm, 5.2, 4.2, 1.1, 3.3, 0.0, 0.0, c(176, 186, 200));
+            b.sized(bm, Vec3::new(0.0, 2.0, 1.93), Vec3::new(1.5, 0.42, 0.1), red);
+            b.sized(bm, Vec3::new(0.0, 2.0, 1.93), Vec3::new(0.42, 1.5, 0.1), red);
+            b.sized(bm, Vec3::new(0.0, 0.95, 1.95), Vec3::new(1.0, 1.6, 0.12), c(120, 132, 150));
+            b.sized(bm, Vec3::new(0.0, 0.4, 2.5), Vec3::new(1.8, 0.2, 1.0), stone);
+            b.sized(bm, Vec3::new(-2.5, 1.5, -1.0), Vec3::new(0.5, 2.4, 0.5), brick);
+        }
+        Kind::Chapel => {
+            walls(&mut b, bm, 3.6, 3.2, 5.0, 0.0, 0.4, cream);
+            let p = prism(4.0, 5.4, 1.4);
+            roof(&mut b, &p, bm, 4.0, 5.4, 1.4, 3.5, 0.0, 0.4, c(120, 104, 92));
+            b.sized(bm, Vec3::new(0.0, 3.3, -2.4), Vec3::new(1.9, 6.0, 1.9), cream);
+            b.add(cone, Transform::from_xyz(0.0, 6.3, -2.4).with_scale(Vec3::new(2.7, 2.6, 2.7)), c(120, 104, 92));
+            b.add(cone, Transform::from_xyz(0.0, 7.6, -2.4).with_scale(Vec3::new(1.3, 1.3, 1.3)), snow);
+            b.sized(bm, Vec3::new(0.0, 9.3, -2.4), Vec3::new(0.14, 1.1, 0.14), gold);
+            b.sized(bm, Vec3::new(0.0, 9.5, -2.4), Vec3::new(0.62, 0.14, 0.14), gold);
+            b.sized(bm, Vec3::new(0.0, 1.1, 2.93), Vec3::new(1.0, 1.9, 0.12), wood_d);
+            b.sized(bm, Vec3::new(0.0, 0.4, 3.4), Vec3::new(1.8, 0.2, 0.9), stone);
+        }
+        _ => {}
+    }
+    dress(&mut b, bm, ico, kind);
+    b.build()
+}
+
+pub fn tent_mesh(bm: &Mesh, cone: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let canvas = c(CANVAS[0], CANVAS[1], CANVAS[2]);
+    let snow = c(SNOW[0], SNOW[1], SNOW[2]);
+    b.add(cone, Transform::from_xyz(0.0, 0.0, 0.0).with_scale(Vec3::new(3.4, 2.5, 3.4)), canvas);
+    b.add(cone, Transform::from_xyz(0.0, 1.55, 0.0).with_scale(Vec3::new(1.7, 1.0, 1.7)), snow);
+    b.add(cone, Transform::from_xyz(0.0, 0.02, 1.5).with_scale(Vec3::new(1.0, 1.5, 0.6)), c(28, 24, 22));
+    b.sized(bm, Vec3::new(0.0, 1.4, 0.0), Vec3::new(0.1, 2.9, 0.1), c(80, 62, 46));
+    b.sized(bm, Vec3::new(0.0, 0.06, 0.0), Vec3::new(3.9, 0.12, 3.9), c(226, 234, 246));
+    b.build()
+}
+
+// ---------- участки ----------
+pub const P_LOCKED: usize = 0;
+pub const P_FREE: usize = 1;
+pub const P_PULSE: usize = 2;
+pub const P_HOVER: usize = 10;
+pub const P_USED: usize = 11;
+
+#[derive(Resource)]
+pub struct PlotPalette {
+    pub disc: Vec<Handle<StandardMaterial>>,
+    pub ring: Vec<Handle<StandardMaterial>>,
+}
+
+pub fn plot_palette(materials: &mut Assets<StandardMaterial>, tex: Option<Handle<Image>>) -> PlotPalette {
+    let mut disc = Vec::new();
+    let mut ring = Vec::new();
+    let mk = |m: &mut Assets<StandardMaterial>, col: Color, soft: bool| {
+        m.add(StandardMaterial {
+            base_color: col,
+            base_color_texture: if soft { tex.clone() } else { None },
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            cull_mode: None,
+            double_sided: true,
+            ..default()
+        })
+    };
+    let dcols = [
+        ca(30, 42, 66, 0.08),
+        ca(72, 126, 190, 0.05),
+        ca(255, 226, 140, 0.3),
+        ca(26, 38, 60, 0.05),
+    ];
+    let rcols = [
+        ca(126, 146, 180, 0.13),
+        ca(168, 208, 248, 0.32),
+        ca(255, 240, 172, 0.9),
+        ca(152, 182, 218, 0.12),
+    ];
+    for i in 0..12 {
+        let (d, r) = match i {
+            P_LOCKED => (dcols[0], rcols[0]),
+            P_FREE => (dcols[1], rcols[1]),
+            P_HOVER => (dcols[2], rcols[2]),
+            P_USED => (dcols[3], rcols[3]),
+            k => {
+                let t = (k - P_PULSE) as f32 / 7.0;
+                let pulse = 0.5 - 0.5 * (t * TAU).cos();
+                (
+                    ca(72 + (140.0 * pulse) as u8, 126 + (84.0 * pulse) as u8, 190, 0.04 + 0.08 * pulse),
+                    ca(168 + (70.0 * pulse) as u8, 208 + (24.0 * pulse) as u8, 248, 0.2 + 0.3 * pulse),
+                )
+            }
+        };
+        disc.push(mk(materials, d, true));
+        ring.push(mk(materials, r, false));
+    }
+    PlotPalette { disc, ring }
+}
+
+#[derive(Component)]
+pub struct PlotVis(pub usize, pub bool);
+#[derive(Component)]
+pub struct Ghost;
+#[derive(Component)]
+pub struct Pip(pub usize, pub usize);
+#[derive(Component)]
+pub struct Alert(pub usize);
+#[derive(Component)]
+pub struct Tent(pub usize);
+#[derive(Component)]
+pub struct BuildingRoot(pub usize);
+#[derive(Component)]
+pub struct LampLight;
+#[derive(Component)]
+pub struct PeerMark;
+
+pub fn spawn_plots(commands: &mut Commands, art: &Art) {
+    let disc = art.m.disc.clone();
+    let ring = art.m.ring.clone();
+    for i in 0..N_PLOTS {
+        let p = plot_pos(i);
+        let y = 0.06;
+        commands.spawn((
+            Mesh3d(disc.clone()),
+            MeshMaterial3d(art.plot.disc[P_FREE].clone()),
+            Transform::from_xyz(p.x, y, p.y).with_scale(Vec3::splat(PLOT_R)),
+            bevy::light::NotShadowCaster,
+            PlotVis(i, false),
+        ));
+        commands.spawn((
+            Mesh3d(ring.clone()),
+            MeshMaterial3d(art.plot.ring[P_FREE].clone()),
+            Transform::from_xyz(p.x, y + 0.02, p.y).with_scale(Vec3::splat(PLOT_R)),
+            bevy::light::NotShadowCaster,
+            PlotVis(i, true),
+        ));
+    }
+    commands.spawn((
+        Mesh3d(art.m.ring.clone()),
+        MeshMaterial3d(art.ghost_ok.clone()),
+        Transform::from_xyz(0.0, 0.25, 0.0).with_scale(Vec3::splat(PLOT_R * 1.18)),
+        Visibility::Hidden,
+        bevy::light::NotShadowCaster,
+        PeerMark,
+    ));
+    commands.spawn((
+        Mesh3d(art.m.building[0].clone()),
+        MeshMaterial3d(art.ghost_ok.clone()),
+        Transform::from_xyz(0.0, 0.0, 0.0),
+        Visibility::Hidden,
+        bevy::light::NotShadowCaster,
+        Ghost,
+    ));
+}
+
+pub fn spawn_tents(commands: &mut Commands, art: &Art) {
+    for i in 0..14 {
+        let a = TAU * i as f32 / 14.0 + 0.2;
+        let r = 9.4;
+        commands.spawn((
+            Mesh3d(art.m.tent.clone()),
+            MeshMaterial3d(art.solid.clone()),
+            Transform {
+                translation: Vec3::new(a.cos() * r, 0.0, a.sin() * r),
+                rotation: Quat::from_rotation_y(-a + PI / 2.0),
+                scale: Vec3::splat(0.82),
+            },
+            Tent(i),
+        ));
+    }
+}
+
+pub fn spawn_building(commands: &mut Commands, art: &Art, kind: Kind, i: usize) -> Entity {
+    let p = plot_pos(i);
+    let idx = match kind {
+        Kind::B(b) => b,
+        Kind::Chapel => 6,
+    };
+    let root = commands
+        .spawn((
+            Mesh3d(art.m.building[idx].clone()),
+            MeshMaterial3d(art.solid.clone()),
+            Transform::from_xyz(p.x, 0.0, p.y).with_rotation(Quat::from_rotation_y(-p.y.atan2(p.x) + PI / 2.0)),
+            BuildingRoot(i),
+        ))
+        .id();
+    commands.entity(root).with_children(|par| {
+        for (pos, size, mat) in glow_boxes(kind) {
+            par.spawn((
+                Mesh3d(art.m.box_m.clone()),
+                MeshMaterial3d(if mat == 1 { art.glass.clone() } else { art.window.clone() }),
+                Transform::from_translation(pos).with_scale(size),
+                bevy::light::NotShadowCaster,
+            ));
+        }
+        let lp = lamp_pos(kind);
+        par.spawn((
+            Mesh3d(art.m.box_m.clone()),
+            MeshMaterial3d(art.window.clone()),
+            Transform::from_translation(lp).with_scale(Vec3::new(0.2, 0.3, 0.2)),
+            bevy::light::NotShadowCaster,
+        ));
+        par.spawn((
+            PointLight {
+                color: c(255, 176, 96),
+                intensity: 0.0,
+                range: 15.0,
+                radius: 0.2,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_translation(lp + Vec3::new(0.0, 0.0, 0.5)),
+            LampLight,
+        ));
+        if let Kind::B(_) = kind {
+            for n in 0..5 {
+                par.spawn((
+                    Mesh3d(art.m.pip.clone()),
+                    MeshMaterial3d(art.window.clone()),
+                    Transform::from_xyz(-1.2 + 0.6 * n as f32, 5.4, 0.0).with_scale(Vec3::splat(0.5)),
+                    Visibility::Hidden,
+                    bevy::light::NotShadowCaster,
+                    Pip(i, n),
+                ));
+            }
+            par.spawn((
+                Mesh3d(art.m.pip.clone()),
+                MeshMaterial3d(art.alert.clone()),
+                Transform::from_xyz(0.0, 6.2, 0.0).with_scale(Vec3::splat(1.1)),
+                Visibility::Hidden,
+                bevy::light::NotShadowCaster,
+                Alert(i),
+            ));
+        }
+    });
+    root
+}
+
+pub fn update_plots(
+    s: Res<Sess>,
+    hud: Res<Hud>,
+    plots: Res<Plots>,
+    time: Res<Time>,
+    art: Res<Art>,
+    mut q: Query<
+        (&PlotVis, &mut MeshMaterial3d<StandardMaterial>, &mut Transform, &mut Visibility),
+        Without<Ghost>,
+    >,
+    mut ghost: Query<(&mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>, &mut Transform, &mut Visibility), With<Ghost>>,
+) {
+    let g = &s.game;
+    let pulse = 0.5 - 0.5 * (time.elapsed_secs() * 2.6).cos();
+    let play = hud.screen == Screen::Play;
+    for (pv, mut mat, mut tr, mut vis) in &mut q {
+        let i = pv.0;
+        let unlocked = ring_unlocked(g, plot_ring(i));
+        let free = plots.slots[i].is_none();
+        let hover = play && hud.hover == Some(i);
+        let idx = if !unlocked {
+            P_LOCKED
+        } else if hover && free {
+            P_HOVER
+        } else if !free {
+            P_USED
+        } else if hud.selected.is_some() {
+            P_PULSE + ((pulse * 7.99) as usize).min(7)
+        } else {
+            P_FREE
+        };
+        let pal = if pv.1 { &art.plot.ring } else { &art.plot.disc };
+        if mat.0 != pal[idx] {
+            mat.0 = pal[idx].clone();
+        }
+        let s = if hover && free { PLOT_R * 1.08 } else { PLOT_R };
+        tr.scale = Vec3::splat(s);
+        *vis = if pv.1 || idx == P_HOVER { Visibility::Visible } else { Visibility::Hidden };
+    }
+    for (mut mesh, mut mat, mut tr, mut vis) in &mut ghost {
+        *vis = Visibility::Hidden;
+        if let (true, Some(i), Some(k)) = (play, hud.hover, hud.selected) {
+            if plots.slots[i].is_none() && ring_unlocked(g, plot_ring(i)) {
+                let (w, st) = super::kind_cost(g, k);
+                let ok = g.res[1] >= w && g.res[3] >= st && g.used() < g.capacity();
+                let idx = match k {
+                    Kind::B(b) => b,
+                    Kind::Chapel => 6,
+                };
+                mesh.0 = art.m.building[idx].clone();
+                mat.0 = if ok { art.ghost_ok.clone() } else { art.ghost_bad.clone() };
+                let p = plot_pos(i);
+                tr.translation = Vec3::new(p.x, 0.0, p.y);
+                tr.rotation = Quat::from_rotation_y(-p.y.atan2(p.x) + PI / 2.0);
+                *vis = Visibility::Visible;
+            }
+        }
+    }
+}
+
+pub fn update_pips(s: Res<Sess>, plots: Res<Plots>, mut q: Query<(&Pip, &mut Visibility)>) {
+    let g = &s.game;
+    for (p, mut v) in &mut q {
+        let on = match plots.slots[p.0] {
+            Some(Kind::B(b)) => {
+                let avg = g.work[b] as f32 / g.count[b].max(1) as f32;
+                (p.1 as f32) < avg.round()
+            }
+            _ => false,
+        };
+        *v = if on { Visibility::Visible } else { Visibility::Hidden };
+    }
+}
+
+pub fn update_alerts(s: Res<Sess>, time: Res<Time>, plots: Res<Plots>, mut q: Query<(&Alert, &mut Visibility)>) {
+    let g = &s.game;
+    let blink = (time.elapsed_secs() * 4.0).sin() > 0.0;
+    for (a, mut v) in &mut q {
+        let on = match plots.slots[a.0] {
+            Some(Kind::B(b)) => g.work[b] == 0 && blink,
+            _ => false,
+        };
+        *v = if on { Visibility::Visible } else { Visibility::Hidden };
+    }
+}
+
+pub fn update_tents(s: Res<Sess>, mut q: Query<(&Tent, &mut Visibility)>) {
+    let n = (s.game.total() / 6.0).ceil() as usize;
+    for (t, mut v) in &mut q {
+        *v = if t.0 < n { Visibility::Visible } else { Visibility::Hidden };
+    }
+}
+
+pub fn sync_buildings(mut commands: Commands, art: Res<Art>, mut plots: ResMut<Plots>) {
+    for i in 0..N_PLOTS {
+        if plots.slots[i] == plots.shown[i] {
+            continue;
+        }
+        if let Some(e) = plots.ents[i].take() {
+            commands.entity(e).despawn();
+        }
+        plots.shown[i] = plots.slots[i];
+        if let Some(k) = plots.slots[i] {
+            plots.ents[i] = Some(spawn_building(&mut commands, &art, k, i));
+        }
+    }
+}
+
+pub fn reconcile(s: Res<Sess>, mut plots: ResMut<Plots>, net: Res<crate::net::Net>) {
+    if net.role == crate::net::Role::Client {
+        return; // раскладку участков присылает хост
+    }
+    let g = &s.game;
+    if plots.slots.iter().flatten().count() > g.used() {
+        plots.reset();
+    }
+    for b in 0..6 {
+        while plots.count(Kind::B(b)) < g.count[b] as usize {
+            let Some(i) = plots.first_free(g) else { break };
+            plots.slots[i] = Some(Kind::B(b));
+        }
+    }
+    while plots.count(Kind::Chapel) < g.chapel as usize {
+        let Some(i) = plots.first_free(g) else { break };
+        plots.slots[i] = Some(Kind::Chapel);
+    }
+}
+
+/// Постройки — динамический слой препятствий: жители и звери обходят их и костры.
+/// Сетка пересобирается только когда раскладка участков реально изменилась.
+pub fn obstacles(plots: Res<Plots>, mut blocks: ResMut<crate::world::Blockers>, mut last: Local<String>) {
+    let code = plots.encode();
+    if code == *last {
+        return;
+    }
+    *last = code;
+    let d: Vec<(Vec2, f32)> = plots
+        .slots
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| {
+            s.map(|k| {
+                let r = if k == crate::world::Kind::Chapel { 3.4 } else { 2.9 };
+                (plot_pos(i), r)
+            })
+        })
+        .collect();
+    blocks.set_dynamic(d);
+}
+
+/// Зелёное кольцо на участке, на который сейчас смотрит друг по сети.
+pub fn update_peer(net: Res<crate::net::Net>, hud: Res<Hud>, mut q: Query<(&mut Transform, &mut Visibility), With<PeerMark>>) {
+    for (mut tr, mut vis) in &mut q {
+        match (net.connected && hud.screen == Screen::Play, net.peer_plot) {
+            (true, Some(i)) if i < N_PLOTS => {
+                let p = plot_pos(i);
+                tr.translation = Vec3::new(p.x, 0.25, p.y);
+                *vis = Visibility::Visible;
+            }
+            _ => *vis = Visibility::Hidden,
+        }
+    }
+}

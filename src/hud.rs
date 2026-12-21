@@ -1,0 +1,738 @@
+//! Интерфейс поверх мира (egui): лёгкие полупрозрачные карточки вместо тяжёлых панелей,
+//! меню, обучение при первом входе и экран игры по сети.
+use crate::net::{self, Net, Role};
+use crate::world::{self, Kind, Plots};
+use crate::{Hud, Rng, Screen, Sess};
+use bevy::prelude::*;
+use bevy_egui::{EguiContexts, egui};
+use frostbound::sim::{self, BLD_INFO, CAP, Cmd, Game, HEAT_BONUS, HEAT_NAMES, RES, UPGRADES, WIN_DAY};
+
+use egui::{Align2, Color32, RichText};
+
+const SHORT: [&str; 6] = ["Шахта", "Лесопилка", "Охотники", "Теплица", "Мастерская", "Медпункт"];
+const RES_COL: [Color32; 4] = [
+    Color32::from_rgb(160, 166, 182),
+    Color32::from_rgb(204, 150, 98),
+    Color32::from_rgb(128, 208, 128),
+    Color32::from_rgb(130, 176, 228),
+];
+const ACCENT: Color32 = Color32::from_rgb(255, 190, 110);
+
+#[derive(PartialEq)]
+enum Action {
+    None,
+    Resume,
+    NewGame,
+    Tutorial,
+    Menu,
+    Host,
+    Join,
+    NetBack,
+}
+
+fn setup_style(ctx: &egui::Context) {
+    ctx.all_styles_mut(|st| {
+        let v = &mut st.visuals;
+        v.window_fill = Color32::from_rgba_unmultiplied(12, 18, 30, 214);
+        v.panel_fill = v.window_fill;
+        v.window_corner_radius = egui::CornerRadius::same(14);
+        v.window_shadow = egui::Shadow::NONE;
+        v.popup_shadow = egui::Shadow::NONE;
+        v.window_stroke = egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 180, 220, 46));
+        let r = egui::CornerRadius::same(8);
+        for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.noninteractive] {
+            w.corner_radius = r;
+        }
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgba_unmultiplied(70, 90, 124, 70);
+        v.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgba_unmultiplied(100, 130, 176, 120);
+        v.widgets.hovered.bg_stroke = egui::Stroke::NONE;
+        v.selection.bg_fill = Color32::from_rgb(216, 130, 60);
+        st.spacing.item_spacing = egui::vec2(7.0, 5.0);
+        st.spacing.button_padding = egui::vec2(9.0, 4.0);
+        st.spacing.interact_size.y = 22.0;
+    });
+}
+
+fn frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(Color32::from_rgba_unmultiplied(12, 18, 30, 206))
+        .corner_radius(egui::CornerRadius::same(14))
+        .inner_margin(egui::Margin::symmetric(14, 9))
+        .stroke(egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 180, 220, 40)))
+}
+
+/// Плавающая карточка; возвращает её прямоугольник.
+fn card(ctx: &egui::Context, id: &str, anchor: Align2, off: [f32; 2], add: impl FnOnce(&mut egui::Ui)) -> egui::Rect {
+    egui::Area::new(egui::Id::new(id))
+        .anchor(anchor, off)
+        .show(ctx, |ui| {
+            frame().show(ui, add);
+        })
+        .response
+        .rect
+}
+
+fn swatch(ui: &mut egui::Ui, col: Color32) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+    ui.painter().rect_filled(r, 3.0, col);
+}
+
+fn small(t: impl Into<String>) -> RichText {
+    RichText::new(t.into()).size(12.5).color(Color32::from_rgb(168, 182, 204))
+}
+
+const AGES: [&str; 6] = ["Младенец", "Малыш", "Ребёнок", "Отрок", "Взрослый", "Старик"];
+
+/// Карточка выбранного рабочего: возраст, текущий приказ и кнопки приказа.
+fn worker(
+    ctx: &egui::Context,
+    sel: &Res<world::chores::Sel>,
+    nodes: &Res<world::nodes::Nodes>,
+    folks: &Query<(&Transform, &world::folk::Citizen)>,
+    jobs: &Query<&world::chores::Job>,
+    ec: &mut Commands,
+    rng: &mut Rng,
+) {
+    let Some(e) = sel.0 else { return };
+    let Ok((tr, c)) = folks.get(e) else { return };
+    let here = Vec2::new(tr.translation.x, tr.translation.z);
+    let busy = match jobs.get(e) {
+        Ok(j) => match j.kind {
+            world::chores::JobKind::Chop(_) => "рубит дерево",
+            world::chores::JobKind::Mine(_) => "копает руду",
+            world::chores::JobKind::Explore(_) => "в разведке",
+        },
+        Err(_) => "ждет приказа",
+    };
+    let trees = nodes.nearest_tree(here, 320.0).is_some();
+    let ores = nodes.nearest_ore(here, 320.0).is_some();
+    card(ctx, "worker", Align2::LEFT_TOP, [10.0, 268.0], |ui| {
+        ui.label(
+            RichText::new(format!("{} · {}", AGES[c.age.min(5)], busy))
+                .size(14.5)
+                .color(ACCENT),
+        );
+        ui.horizontal(|ui| {
+            for (k, t, ok) in [
+                (0u8, "Рубить", trees),
+                (1, "Копать", ores),
+                (2, "Разведка", true),
+            ] {
+                let b = ui.add_enabled(ok, egui::Button::new(t));
+                if b.clicked() {
+                    if let Some(j) = world::chores::pick(nodes, here, k, rng) {
+                        ec.entity(e).insert(j);
+                    }
+                }
+            }
+            if ui.button("Отпустить").clicked() {
+                world::chores::release(ec, e);
+            }
+        });
+        ui.label(small("Клик по жителю — выбрать. Клавиши X, C, V, B — то же самое."));
+    });
+}
+
+pub fn ui_system(
+    mut contexts: EguiContexts,
+    mut s: ResMut<Sess>,
+    mut hud: ResMut<Hud>,
+    plots: Res<Plots>,
+    mut net: ResMut<Net>,
+    mut init: Local<bool>,
+    mut toast: Local<(String, f64)>,
+    mut ec: Commands,
+    sel: Res<world::chores::Sel>,
+    nodes: Res<world::nodes::Nodes>,
+    mut rng: ResMut<Rng>,
+    folks: Query<(&Transform, &world::folk::Citizen)>,
+    jobs: Query<&world::chores::Job>,
+    asm: Res<world::Assembly>,
+) -> Result {
+    let ctx = contexts.ctx_mut()?.clone();
+    if !*init {
+        *init = true;
+        setup_style(&ctx);
+    }
+    let mut cmds = Vec::new();
+    let mut speed = s.speed;
+    let mut selected = hud.selected;
+    let mut action = Action::None;
+    let client = net.role == Role::Client;
+    match hud.screen {
+        Screen::Menu => {
+            hud.free = ctx.viewport_rect();
+            let can_continue = (s.game.ticks > 0 && s.game.state == sim::State::Play) || net.connected;
+            menu(&ctx, &mut action, can_continue, &mut hud, &mut net);
+            hud.over_ui = true;
+        }
+        Screen::Play => {
+            hud.free = ctx.viewport_rect();
+            let rects = play(&ctx, &s.game, &mut hud, &plots, &mut cmds, &mut speed, &mut selected, &mut action, &net, &mut toast);
+            hud.rects = rects;
+            if !client {
+                worker(&ctx, &sel, &nodes, &folks, &jobs, &mut ec, &mut rng);
+            }
+            gathering(&ctx, &asm);
+            tutorial(&ctx, &mut hud, &s.game, selected, &mut speed, &cmds);
+            hud.over_ui = ctx.is_pointer_over_egui();
+        }
+    }
+    for c in cmds {
+        if client {
+            net.send(&format!("C {}", c.encode()));
+        } else {
+            s.game.apply(c);
+        }
+    }
+    if !client {
+        s.speed = speed;
+    }
+    hud.selected = selected;
+    match action {
+        Action::NewGame | Action::Tutorial => {
+            net.stop();
+            s.game = sim::Game::new();
+            s.speed = 1;
+            s.acc = 0.0;
+            hud.screen = Screen::Play;
+            hud.selected = None;
+            hud.did_auto = false;
+            hud.tut_base = s.game.used();
+            if action == Action::Tutorial || !hud.tut_seen {
+                hud.tut = Some(0);
+                hud.show_manage = true;
+            }
+        }
+        Action::Resume => hud.screen = Screen::Play,
+        Action::Menu => {
+            hud.screen = Screen::Menu;
+            hud.selected = None;
+        }
+        Action::Host => {
+            s.game = sim::Game::new();
+            s.speed = 1;
+            s.acc = 0.0;
+            hud.selected = None;
+            hud.tut = None;
+            net.host();
+        }
+        Action::Join => {
+            let ip = hud.ip_input.clone();
+            crate::save_last_ip(&ip);
+            hud.tut = None;
+            hud.selected = None;
+            net.join(&ip);
+        }
+        Action::NetBack => {
+            net.stop();
+            hud.menu_net = false;
+        }
+        Action::None => {}
+    }
+    Ok(())
+}
+
+fn big_button(ui: &mut egui::Ui, text: &str, primary: bool) -> bool {
+    let mut b = egui::Button::new(RichText::new(text).size(18.0).color(Color32::WHITE)).min_size(egui::vec2(260.0, 36.0));
+    if primary {
+        b = b.fill(Color32::from_rgb(196, 112, 48));
+    }
+    ui.add(b).clicked()
+}
+
+fn menu(ctx: &egui::Context, action: &mut Action, can_continue: bool, hud: &mut Hud, net: &mut Net) {
+    egui::Area::new(egui::Id::new("menu")).anchor(Align2::LEFT_CENTER, [64.0, 0.0]).show(ctx, |ui| {
+        frame().inner_margin(egui::Margin::symmetric(26, 22)).show(ui, |ui| {
+            ui.set_width(290.0);
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new("FROSTBOUND").size(42.0).strong().color(Color32::from_rgb(226, 238, 255)));
+                ui.label(RichText::new("Последний генератор").size(16.0).color(ACCENT));
+                ui.add_space(6.0);
+                ui.label(small("Мир замёрз. Продержитесь 60 дней."));
+                ui.add_space(12.0);
+                if !hud.menu_net {
+                    if can_continue && big_button(ui, "Продолжить", true) {
+                        *action = Action::Resume;
+                    }
+                    if net.role == Role::Off {
+                        if big_button(ui, if can_continue { "Новая игра" } else { "Начать игру" }, !can_continue) {
+                            *action = Action::NewGame;
+                        }
+                        if big_button(ui, "Обучение", false) {
+                            *action = Action::Tutorial;
+                        }
+                    }
+                    if big_button(ui, if net.active() { "Сетевая игра…" } else { "Игра по сети" }, false) {
+                        hud.menu_net = true;
+                    }
+                    ui.add_space(10.0);
+                    ui.label(small("Правая кнопка — поворот · колесо — масштаб"));
+                    ui.label(small("Стрелки — сдвиг · Tab — управление · Пробел — пауза"));
+                } else {
+                    ui.label(RichText::new("Игра по сети на двоих").size(17.0).strong());
+                    ui.label(small("Вы вместе управляете одним городом."));
+                    ui.add_space(8.0);
+                    match net.role {
+                        Role::Off => {
+                            if big_button(ui, "Создать игру", true) {
+                                *action = Action::Host;
+                            }
+                            ui.add_space(6.0);
+                            ui.label(small("или подключитесь к другу:"));
+                            ui.add(egui::TextEdit::singleline(&mut hud.ip_input).hint_text("IP друга, например 192.168.1.5").desired_width(260.0));
+                            if big_button(ui, "Подключиться", false) && !hud.ip_input.trim().is_empty() {
+                                *action = Action::Join;
+                            }
+                        }
+                        Role::Host => {
+                            if net.connected {
+                                ui.colored_label(Color32::LIGHT_GREEN, "Друг подключён");
+                            } else {
+                                ui.label(RichText::new(format!("{}:{}", net.local_ip, net::PORT)).size(22.0).strong().color(ACCENT));
+                                ui.label(small("Назовите этот адрес другу. Вы в одной сети Wi-Fi или LAN."));
+                                ui.label(small(&net.status));
+                            }
+                        }
+                        Role::Client => {
+                            ui.label(&net.status);
+                        }
+                    }
+                    if net.role != Role::Off && !net.status.is_empty() && net.role == Role::Client {
+                        ui.add_space(2.0);
+                    }
+                    ui.add_space(8.0);
+                    if big_button(ui, if net.active() { "Отключиться" } else { "Назад" }, false) {
+                        *action = Action::NetBack;
+                    }
+                    ui.add_space(6.0);
+                    ui.label(small("Если друг не подключается, разрешите игре доступ"));
+                    ui.label(small(format!("в брандмауэре Windows (порт {}).", net::PORT)));
+                }
+            });
+        });
+    });
+}
+
+fn tcol(t: f64) -> Color32 {
+    if t >= -10.0 {
+        Color32::from_rgb(140, 220, 150)
+    } else if t >= -25.0 {
+        Color32::from_rgb(240, 214, 100)
+    } else {
+        Color32::from_rgb(244, 128, 120)
+    }
+}
+fn afford(g: &Game, (wood, steel): (f64, f64)) -> bool {
+    g.res[1] >= wood && g.res[3] >= steel
+}
+fn cost_txt((wood, steel): (f64, f64)) -> String {
+    if steel > 0.0 { format!("{wood:.0} дер. + {steel:.0} ст.") } else { format!("{wood:.0} дер.") }
+}
+fn cost_short((wood, steel): (f64, f64)) -> String {
+    if steel > 0.0 { format!("{wood:.0}д {steel:.0}с") } else { format!("{wood:.0}д") }
+}
+
+#[allow(clippy::too_many_arguments)]
+/// Плашка схода: повод и счёт голосов, пока народ на площади.
+fn gathering(ctx: &egui::Context, asm: &world::Assembly) {
+    if asm.until <= 0.0 {
+        return;
+    }
+    let topic = world::folk::TOPICS[(asm.topic as usize).min(world::folk::TOPICS.len() - 1)];
+    card(ctx, "assembly", Align2::CENTER_TOP, [0.0, 98.0], |ui| {
+        ui.set_max_width(420.0);
+        ui.label(RichText::new(format!("Сход · {topic}")).size(15.0).strong().color(ACCENT));
+        if asm.voting {
+            let all = (asm.yes + asm.no).max(1) as f32;
+            ui.horizontal(|ui| {
+                ui.label(small(format!("за {}", asm.yes)));
+                ui.add(egui::ProgressBar::new(asm.yes as f32 / all).desired_width(150.0));
+                ui.label(small(format!("против {}", asm.no)));
+            });
+        } else {
+            ui.label(small("народ собирается на площадь"));
+        }
+    });
+}
+
+fn play(
+    ctx: &egui::Context,
+    g: &Game,
+    hud: &mut Hud,
+    plots: &Plots,
+    cmds: &mut Vec<Cmd>,
+    speed: &mut u32,
+    selected: &mut Option<Kind>,
+    action: &mut Action,
+    net: &Net,
+    toast: &mut (String, f64),
+) -> [egui::Rect; 4] {
+    let total = g.total();
+    let client = net.role == Role::Client;
+    let mut rects = [egui::Rect::NOTHING; 4];
+
+    // --- верхняя капсула: время, температура, запасы, скорость ---
+    rects[0] = card(ctx, "top", Align2::CENTER_TOP, [0.0, 8.0], |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("День {}/{}", g.day(), WIN_DAY as u32)).strong());
+            ui.label(small(format!("{:02}:00", (g.hour % 24.0) as u32)));
+            ui.separator();
+            ui.colored_label(tcol(g.t_out), format!("{:.0}°", g.t_out)).on_hover_text("Температура снаружи");
+            ui.label(small("→"));
+            ui.colored_label(tcol(g.t_in), format!("{:.0}°", g.t_in)).on_hover_text("Температура в городе");
+            ui.separator();
+            for i in 0..4 {
+                swatch(ui, RES_COL[i]);
+                ui.label(RichText::new(format!("{:.0}", g.res[i])).strong()).on_hover_text(RES[i]);
+                let per_h = match i {
+                    0 => g.burn_per_hour(),
+                    2 => g.food_per_hour(),
+                    _ => 0.0,
+                };
+                if per_h > 0.0 {
+                    let h = g.res[i] / per_h;
+                    if h < 48.0 {
+                        let col = if h < 12.0 { Color32::from_rgb(244, 120, 110) } else { Color32::from_rgb(240, 208, 100) };
+                        ui.label(RichText::new(format!("{h:.0}ч")).size(12.5).color(col)).on_hover_text("Запаса хватит примерно на столько часов");
+                    }
+                }
+                ui.add_space(4.0);
+            }
+            ui.separator();
+            ui.add_enabled_ui(!client, |ui| {
+                for (label, v) in [("II", 0u32), ("1×", 1), ("2×", 2), ("4×", 4)] {
+                    if ui.selectable_label(*speed == v, label).clicked() {
+                        *speed = v;
+                    }
+                }
+            });
+            ui.separator();
+            if ui.selectable_label(hud.show_manage, "Управление").on_hover_text("Tab").clicked() {
+                hud.show_manage = !hud.show_manage;
+            }
+            if ui.button("Меню").clicked() {
+                *action = Action::Menu;
+            }
+            if net.connected {
+                ui.colored_label(Color32::LIGHT_GREEN, "● онлайн").on_hover_text("Друг в игре");
+            }
+        });
+    });
+
+    // --- слева: состояние города и генератор ---
+    rects[1] = card(ctx, "city", Align2::LEFT_TOP, [10.0, 62.0], |ui| {
+        ui.set_width(196.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("Людей: {:.0}", total)).strong());
+            if g.sick >= 1.0 {
+                ui.colored_label(Color32::from_rgb(190, 220, 120), format!("больных {:.0}", g.sick));
+            }
+        });
+        for (name, v, col) in [("Надежда", g.hope, Color32::from_rgb(86, 178, 106)), ("Недовольство", g.disc, Color32::from_rgb(200, 84, 72))] {
+            ui.horizontal(|ui| {
+                ui.label(small(name));
+                ui.add(egui::ProgressBar::new((v / 100.0) as f32).fill(col).desired_height(8.0).desired_width(ui.available_width()));
+            });
+        }
+        let warn = if g.starving {
+            Some(("Голод: еда закончилась", Color32::from_rgb(244, 128, 120)))
+        } else if g.heat > 0 && !g.fuel_ok {
+            Some(("Генератор встал: нет угля", Color32::from_rgb(244, 128, 120)))
+        } else {
+            match g.cold_level() {
+                1 => Some(("Холодно: растёт число больных", Color32::from_rgb(240, 214, 100))),
+                2 => Some(("Лютый мороз: люди гибнут", Color32::from_rgb(244, 128, 120))),
+                _ => None,
+            }
+        };
+        if let Some((t, c)) = warn {
+            ui.colored_label(c, RichText::new(t).size(13.0));
+        }
+        ui.add_space(2.0);
+        ui.label(small("Генератор"));
+        ui.horizontal(|ui| {
+            let names = ["Выкл", "Обыч.", "Усил.", "Макс."];
+            for l in 0..4 {
+                let burn = sim::HEAT_BURN[l] * (0.5 + total / 90.0);
+                let tip = format!("{}: +{:.0}°C, {:.1} угля/ч", HEAT_NAMES[l], HEAT_BONUS[l], burn);
+                if ui.selectable_label(g.heat == l, names[l]).on_hover_text(tip).clicked() {
+                    cmds.push(Cmd::Heat(l));
+                }
+            }
+        });
+    });
+
+    // --- справа: рабочие, развитие, законы (по желанию) ---
+    if hud.show_manage {
+        rects[2] = card(ctx, "manage", Align2::RIGHT_TOP, [10.0, 62.0], |ui| {
+            ui.set_width(250.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("Рабочие: {} свободно", g.idle())).strong());
+                if ui.button("Авто").on_hover_text("Распределить рабочих автоматически").clicked() {
+                    cmds.push(Cmd::Auto);
+                }
+            });
+            if g.up[1] {
+                ui.label(small("Диспетчерская раздаёт работу сама."));
+            }
+            let out = [0usize, 1, 2, 2, 3];
+            egui::Grid::new("workers").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
+                let shift = ui.input(|i| i.modifiers.shift);
+                let step = if shift { 5 } else { 1 };
+                for b in 0..6 {
+                    if g.count[b] == 0 {
+                        continue;
+                    }
+                    ui.label(format!("{} ×{}", SHORT[b], g.count[b]));
+                    ui.label(small(format!("{}/{}", g.work[b], CAP * g.count[b])));
+                    ui.horizontal(|ui| {
+                        if ui.small_button("−").on_hover_text("Shift — по 5").clicked() {
+                            cmds.push(Cmd::Assign(b, -step));
+                        }
+                        if ui.small_button("+").on_hover_text("Shift — по 5").clicked() {
+                            cmds.push(Cmd::Assign(b, step));
+                        }
+                    });
+                    if b < 5 {
+                        ui.label(small(format!("{:+.1}/ч", g.work[b] as f64 * g.per_worker(b))));
+                    } else {
+                        ui.label("");
+                    }
+                    ui.end_row();
+                    let _ = out[b.min(4)];
+                }
+            });
+            ui.add_space(2.0);
+            egui::CollapsingHeader::new("Развитие").default_open(false).show(ui, |ui| {
+                let c = g.insul_cost();
+                ui.horizontal(|ui| {
+                    ui.label(format!("Утепление {}/8", g.insul));
+                    if g.insul < 8 && ui.add_enabled(afford(g, c), egui::Button::new(cost_txt(c))).on_hover_text("+4°C и новые участки на уровнях 1, 3, 5").clicked() {
+                        cmds.push(Cmd::Insulate);
+                    }
+                });
+                for (i, (name, wood, steel)) in UPGRADES.iter().enumerate() {
+                    if g.up[i] {
+                        ui.colored_label(Color32::LIGHT_GREEN, format!("✔ {}", name.split(':').next().unwrap_or(name)));
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.label(name.split(':').next().unwrap_or(name));
+                            if ui.add_enabled(afford(g, (*wood, *steel)), egui::Button::new(cost_txt((*wood, *steel)))).on_hover_text(*name).clicked() {
+                                cmds.push(Cmd::Upgrade(i));
+                            }
+                        });
+                    }
+                }
+            });
+            egui::CollapsingHeader::new("Законы").default_open(false).show(ui, |ui| {
+                let mut v = g.overtime;
+                if ui.checkbox(&mut v, "Сверхурочные").on_hover_text("+25% выработки, больше болезней").changed() {
+                    cmds.push(Cmd::Overtime);
+                }
+                let mut v = g.soup;
+                if ui.checkbox(&mut v, "Жидкая похлёбка").on_hover_text("Еды на 40% меньше уходит, падает настроение").changed() {
+                    cmds.push(Cmd::Soup);
+                }
+            });
+        });
+    }
+
+    // --- снизу: постройки ---
+    rects[3] = card(ctx, "build", Align2::CENTER_BOTTOM, [0.0, -10.0], |ui| {
+        ui.horizontal(|ui| {
+            let list = [
+                (Kind::B(0), "Q"), (Kind::B(1), "W"), (Kind::B(2), "E"), (Kind::B(3), "R"),
+                (Kind::B(4), "T"), (Kind::B(5), "Y"), (Kind::Chapel, "U"),
+            ];
+            let room = g.used() < g.capacity();
+            for (k, key) in list {
+                let cost = world::kind_cost(g, k);
+                let ok = room && afford(g, cost) && !(k == Kind::Chapel && g.chapel >= 3);
+                let [r, gr, b] = world::kind_rgb(k);
+                let col = if ok { Color32::WHITE } else { Color32::from_rgb(130, 138, 152) };
+                let name = world::kind_name(k);
+                let short = match k {
+                    Kind::B(i) => SHORT[i],
+                    Kind::Chapel => "Часовня",
+                };
+                let text = RichText::new(format!("{short}\n{}", cost_short(cost))).size(13.0).color(col);
+                let resp = ui
+                    .add(
+                        egui::Button::new(text)
+                            .selected(*selected == Some(k))
+                            .stroke(egui::Stroke::new(1.6, Color32::from_rgb(r, gr, b)))
+                            .min_size(egui::vec2(72.0, 40.0)),
+                    );
+                if resp.clicked() {
+                    *selected = if *selected == Some(k) { None } else { Some(k) };
+                }
+                let tip = match k {
+                    Kind::B(b) => format!("[{key}] {name}\n{}\nСтоимость: {}", BLD_INFO[b], cost_txt(cost)),
+                    Kind::Chapel => format!("[{key}] {name}\nдаёт надежду\nСтоимость: {}", cost_txt(cost)),
+                };
+                resp.on_hover_text(tip);
+            }
+            ui.separator();
+            ui.label(small(format!("Участки {}/{}", g.used(), g.capacity())));
+            if !room {
+                ui.colored_label(Color32::from_rgb(240, 214, 100), "утеплите город");
+            }
+        });
+    });
+
+    // --- короткое сообщение о событии ---
+    let now = ctx.input(|i| i.time);
+    if let Some(last) = g.log.last() {
+        if *last != toast.0 {
+            *toast = (last.clone(), now);
+        }
+    }
+    if now - toast.1 < 7.0 && !toast.0.is_empty() {
+        let text = toast.0.split("] ").last().unwrap_or(&toast.0).to_string();
+        card(ctx, "toast", Align2::LEFT_BOTTOM, [10.0, -92.0], |ui| {
+            ui.set_max_width(320.0);
+            ui.label(small(text));
+        });
+    }
+
+    // --- баннер бури ---
+    let (storm, d) = g.storm_info();
+    if storm || d < 1.5 {
+        let (txt, col) = if storm {
+            (format!("БУРЯ · ещё {:.0} ч", d * 24.0), Color32::from_rgb(244, 128, 120))
+        } else {
+            (format!("Буря через {:.0} ч", d * 24.0), Color32::from_rgb(240, 214, 100))
+        };
+        card(ctx, "banner", Align2::CENTER_TOP, [0.0, 58.0], |ui| {
+            ui.set_max_width(360.0);
+            ui.label(RichText::new(txt).size(16.0).strong().color(col));
+        });
+    }
+
+    // --- подсказка над участком (своя) ---
+    if let (Some(i), Some(p)) = (hud.hover, ctx.input(|i| i.pointer.hover_pos())) {
+        let ring = world::plot_ring(i);
+        let text = if !world::ring_unlocked(g, ring) {
+            format!("Участок закрыт: нужно утепление {} ур.", sim::RINGS[ring].1)
+        } else {
+            match plots.slots[i] {
+                None => "Свободный участок".to_string(),
+                Some(Kind::Chapel) => format!("Часовня ×{}: даёт надежду", g.chapel),
+                Some(Kind::B(b)) => format!("{} ×{}\nРабочих {}/{}", sim::BLD[b], g.count[b], g.work[b], CAP * g.count[b]),
+            }
+        };
+        egui::Area::new(egui::Id::new("tip")).fixed_pos(p + egui::vec2(16.0, 16.0)).interactable(false).order(egui::Order::Tooltip).show(ctx, |ui| {
+            frame().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                ui.label(small(text));
+            });
+        });
+    }
+
+    // --- итог ---
+    if g.state != sim::State::Play {
+        egui::Area::new(egui::Id::new("result")).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            frame().inner_margin(egui::Margin::symmetric(30, 22)).show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    match &g.state {
+                        sim::State::Won => ui.label(RichText::new(format!("Буря позади. Выжили {:.0} человек.", total)).size(22.0).strong()),
+                        sim::State::Lost(why) => ui.label(RichText::new(why.as_str()).size(22.0).strong().color(Color32::from_rgb(244, 128, 120))),
+                        sim::State::Play => ui.label(""),
+                    };
+                    ui.label(small(format!("Дней: {} · погибло: {:.0}", g.day(), g.dead)));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if !client && ui.button("Новая игра").clicked() {
+                            *action = Action::NewGame;
+                        }
+                        if ui.button("В меню").clicked() {
+                            *action = Action::Menu;
+                        }
+                    });
+                });
+            });
+        });
+    }
+    rects
+}
+
+// ---------- обучение ----------
+/// (заголовок, текст, нужно ли действие игрока, что подсвечивать: 0 верх, 1 город, 2 управление, 3 постройки, 9 ничего)
+const STEPS: [(&str, &str, bool, usize); 8] = [
+    ("Добро пожаловать во Frostbound", "Мир замёрз, а ваш город держится на одном генераторе. Нужно продержаться 60 дней и пережить пять бурь. Покажу основы за минуту. Игра пока на паузе.", false, 9),
+    ("Тепло и запасы", "Сверху: день, температура снаружи и в городе, запасы угля, дерева, еды и стали. Когда уголь или еда подходят к концу, рядом появляются часы, на которые их хватит.", false, 0),
+    ("Генератор", "Слева выбирается режим генератора. Чем он сильнее, тем теплее и тем больше уходит угля. Перед бурей повышайте режим заранее.", false, 1),
+    ("Постройте здание", "Выберите здание внизу, например «Шахта» (клавиша Q). Шахта даёт уголь для генератора.", true, 3),
+    ("Выберите участок", "Теперь кликните по светящемуся кругу рядом с генератором. Правая кнопка мыши отменяет выбор.", true, 9),
+    ("Рабочие", "Здание работает только с людьми. Нажмите «Авто» в окне «Управление» (клавиша Tab): рабочие распределятся сами.", true, 2),
+    ("Развитие", "В «Управлении» есть утепление: оно греет город и открывает новые участки. Копите дерево и сталь. Там же улучшения и законы.", false, 2),
+    ("Камера и скорость", "Правая кнопка мыши — поворот, колесо — масштаб, стрелки — сдвиг. Пробел — пауза, 1/2/3 — скорость. Удачи!", false, 9),
+];
+
+fn tutorial(ctx: &egui::Context, hud: &mut Hud, g: &Game, selected: Option<Kind>, speed: &mut u32, cmds: &[Cmd]) {
+    let Some(step) = hud.tut else { return };
+    if cmds.iter().any(|c| matches!(c, Cmd::Auto)) {
+        hud.did_auto = true;
+    }
+    if step <= 2 {
+        *speed = 0;
+    }
+    let (title, text, wait, hl) = STEPS[step];
+    let done = match step {
+        3 => selected.is_some(),
+        4 => g.used() > hud.tut_base,
+        5 => hud.did_auto,
+        _ => false,
+    };
+    let mut next = wait && done;
+    let mut skip = false;
+
+    if hl < 4 && hud.rects[hl] != egui::Rect::NOTHING {
+        let a = 0.5 + 0.5 * (ctx.input(|i| i.time) as f32 * 4.0).sin();
+        ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("tut_hl"))).rect_stroke(
+            hud.rects[hl].expand(5.0),
+            16.0,
+            egui::Stroke::new(2.5, Color32::from_rgba_unmultiplied(255, 190, 110, (110.0 + 140.0 * a) as u8)),
+            egui::StrokeKind::Outside,
+        );
+    }
+    card(ctx, "tutorial", Align2::CENTER_BOTTOM, [0.0, -86.0], |ui| {
+        ui.set_width(400.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(title).size(17.0).strong().color(ACCENT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(small(format!("{}/{}", step + 1, STEPS.len())));
+            });
+        });
+        ui.label(text);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if !wait {
+                let last = step + 1 == STEPS.len();
+                if ui.add(egui::Button::new(RichText::new(if last { "Начать игру" } else { "Далее" }).strong()).fill(Color32::from_rgb(196, 112, 48))).clicked() {
+                    next = true;
+                }
+            } else {
+                ui.label(small("Выполните действие, чтобы продолжить…"));
+            }
+            if ui.button("Пропустить обучение").clicked() {
+                skip = true;
+            }
+        });
+    });
+    if skip || (next && step + 1 == STEPS.len()) {
+        hud.tut = None;
+        hud.tut_seen = true;
+        crate::mark_tutorial_seen();
+        if *speed == 0 && step <= 2 {
+            *speed = 1;
+        }
+    } else if next {
+        hud.tut = Some(step + 1);
+        if step + 1 == 3 {
+            *speed = 1;
+            hud.tut_base = g.used();
+        }
+    }
+}

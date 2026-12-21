@@ -1,0 +1,516 @@
+mod hud;
+mod net;
+mod world;
+
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
+use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
+use bevy::prelude::*;
+use bevy::render::view::Tonemapping;
+use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
+use bevy::window::PrimaryWindow;
+use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, egui};
+use frostbound::sim::{self, Game};
+use world::{Kind, Plots};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Screen {
+    Menu,
+    Play,
+}
+
+#[derive(Resource)]
+pub struct Sess {
+    pub game: Game,
+    pub speed: u32,
+    pub acc: f32,
+}
+
+#[derive(Resource)]
+pub struct Hud {
+    pub screen: Screen,
+    pub selected: Option<Kind>,
+    pub hover: Option<usize>,
+    pub free: egui::Rect,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub dist: f32,
+    pub target: Vec2,
+    pub rmb_travel: f32,
+    pub autoplay: bool,
+    /// Окно «Управление» (рабочие, развитие, законы).
+    pub show_manage: bool,
+    /// Шаг обучения (None — обучение выключено).
+    pub tut: Option<usize>,
+    pub tut_base: usize,
+    pub did_auto: bool,
+    pub tut_seen: bool,
+    /// Прямоугольники интерфейса для подсветки в обучении: верх, город, управление, постройки.
+    pub rects: [egui::Rect; 4],
+    pub menu_net: bool,
+    pub over_ui: bool,
+    pub ip_input: String,
+}
+impl Hud {
+    fn new(autoplay: bool) -> Self {
+        Hud {
+            screen: if autoplay { Screen::Play } else { Screen::Menu },
+            selected: None,
+            hover: None,
+            free: egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1440.0, 880.0)),
+            yaw: -0.9,
+            pitch: 0.62,
+            dist: 78.0,
+            target: Vec2::ZERO,
+            rmb_travel: 0.0,
+            autoplay,
+            show_manage: true,
+            tut: None,
+            tut_base: 0,
+            did_auto: false,
+            tut_seen: tutorial_seen(),
+            rects: [egui::Rect::NOTHING; 4],
+            menu_net: false,
+            over_ui: false,
+            ip_input: load_last_ip(),
+        }
+    }
+}
+
+fn data_dir() -> std::path::PathBuf {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default()
+}
+pub fn tutorial_seen() -> bool {
+    data_dir().join("frostbound_tutorial.done").exists()
+}
+pub fn mark_tutorial_seen() {
+    let _ = std::fs::write(data_dir().join("frostbound_tutorial.done"), "1");
+}
+pub fn load_last_ip() -> String {
+    std::fs::read_to_string(data_dir().join("frostbound_last_ip.txt")).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+pub fn save_last_ip(ip: &str) {
+    let _ = std::fs::write(data_dir().join("frostbound_last_ip.txt"), ip);
+}
+
+#[derive(Resource)]
+pub struct Rng(pub u64);
+impl Rng {
+    pub fn f(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 40) as f32 / (1u64 << 24) as f32
+    }
+    pub fn range(&mut self, a: f32, b: f32) -> f32 {
+        a + (b - a) * self.f()
+    }
+}
+
+/// Планы захвата кадров: FB_SHOT="6:shots/day.png,24:shots/night.png".
+#[derive(Resource)]
+struct Shots(Vec<(f32, String)>);
+
+fn spawn_camera(mut commands: Commands) {
+    commands.spawn((
+        Camera3d::default(),
+        Projection::Perspective(PerspectiveProjection {
+            fov: 48.0f32.to_radians(),
+            near: 0.4,
+            far: 2600.0,
+            ..default()
+        }),
+        Transform::from_xyz(60.0, 60.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Bloom {
+            intensity: 0.3,
+            prefilter: BloomPrefilter { threshold: 2.0, threshold_softness: 0.5 },
+            composite_mode: BloomCompositeMode::Additive,
+            ..Bloom::NATURAL
+        },
+        Tonemapping::TonyMcMapface,
+        AmbientLight { color: Color::srgb_u8(150, 176, 220), brightness: 26.0, ..default() },
+        DistanceFog {
+            color: Color::srgb_u8(196, 214, 234),
+            falloff: FogFalloff::ExponentialSquared { density: 0.0017 },
+            ..default()
+        },
+    ));
+}
+
+fn capture(mut commands: Commands, time: Res<Time>, mut shots: ResMut<Shots>, exit: Res<ExitAt>) {
+    let t = time.elapsed_secs();
+    while !shots.0.is_empty() && t >= shots.0[0].0 {
+        let (_, path) = shots.0.remove(0);
+        if let Some(dir) = std::path::Path::new(&path).parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+    }
+    if let Some(limit) = exit.0 {
+        if t >= limit {
+            std::process::exit(0);
+        }
+    }
+}
+
+#[derive(Resource)]
+struct ExitAt(Option<f32>);
+
+fn main() {
+    let autoplay = std::env::var("FB_AUTOPLAY").is_ok();
+    let shots = std::env::var("FB_SHOT")
+        .ok()
+        .map(|s| {
+            s.split(',')
+                .filter_map(|p| {
+                    let (t, path) = p.split_once(':')?;
+                    Some((t.trim().parse::<f32>().ok()?, path.trim().to_string()))
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let exit_at = std::env::var("FB_EXIT_AT").ok().and_then(|v| v.parse::<f32>().ok());
+
+    App::new()
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Frostbound — последний генератор".into(),
+                resolution: (1440, 880).into(),
+                ..default()
+            }),
+            ..default()
+        }))
+        .add_plugins(EguiPlugin::default())
+        .insert_resource(ClearColor(Color::srgb(0.05, 0.07, 0.10)))
+        .insert_resource(Sess { game: Game::new(), speed: if autoplay { 4 } else { 1 }, acc: 0.0 })
+        .insert_resource(Hud::new(autoplay))
+        .insert_resource(net::Net::new())
+        .insert_resource(Plots::new())
+        .insert_resource(Rng(0x2545F4914F6CDD1D))
+        .insert_resource(Shots(shots))
+        .insert_resource(ExitAt(exit_at))
+        .add_systems(Startup, (spawn_camera, world::setup).chain())
+        .add_systems(
+            Update,
+            (
+                net_system,
+                run_sim,
+                input,
+                camera,
+                world::reconcile,
+                world::sync_buildings,
+                world::update_plots,
+                world::update_fire,
+                world::update_pips,
+                world::update_alerts,
+                world::update_tents,
+                world::emit,
+                world::particles,
+                world::snow,
+                world::billboards,
+                world::sky_light,
+                world::assemblies,
+                world::citizens,
+                world::animals,
+                capture,
+            )
+                .chain(),
+        )
+        .add_systems(
+            Update,
+            (
+                world::window_lights,
+                world::update_peer,
+                world::obstacles.after(world::reconcile),
+                world::chores::jobs.after(world::citizens),
+                world::chores::move_marker.after(world::chores::jobs),
+            ),
+        )
+        .add_systems(EguiPrimaryContextPass, hud::ui_system)
+        .run();
+}
+
+/// Сетевая синхронизация: хост принимает команды и рассылает снимки, гость применяет снимки.
+fn net_system(
+    time: Res<Time>,
+    mut net: ResMut<net::Net>,
+    mut s: ResMut<Sess>,
+    mut plots: ResMut<Plots>,
+    mut hud: ResMut<Hud>,
+) {
+    if !net.active() {
+        return;
+    }
+    let polled = net.poll();
+    if polled.connected {
+        hud.screen = Screen::Play;
+        hud.selected = None;
+        if net.role == net::Role::Host {
+            net.timer = 1.0;
+        }
+    }
+    if polled.closed {
+        hud.screen = Screen::Menu;
+    }
+    for l in polled.lines {
+        match net.role {
+            net::Role::Host => {
+                if let Some(rest) = l.strip_prefix("C ") {
+                    if let Some(c) = sim::Cmd::decode(rest) {
+                        s.game.apply(c);
+                    }
+                } else if let Some(rest) = l.strip_prefix("P ") {
+                    let v: Vec<usize> = rest.split(' ').filter_map(|x| x.parse().ok()).collect();
+                    if let (Some(&k), Some(&i)) = (v.first(), v.get(1)) {
+                        if let Some(kind) = world::kind_from_code(k) {
+                            world::try_place(&mut s.game, &mut plots, kind, i);
+                        }
+                    }
+                } else if let Some(rest) = l.strip_prefix("M ") {
+                    let v: Vec<i32> = rest.split(' ').filter_map(|x| x.parse().ok()).collect();
+                    net.peer_plot = v.first().and_then(|&x| (x >= 0).then_some(x as usize));
+                    net.peer_kind = v.get(1).and_then(|&x| (x >= 0).then_some(x as usize));
+                }
+            }
+            net::Role::Client => {
+                if let Some(rest) = l.strip_prefix("S|") {
+                    let mut it = rest.splitn(3, '|');
+                    if let (Some(pl), Some(sp), Some(game)) = (it.next(), it.next(), it.next()) {
+                        if s.game.decode(game) {
+                            plots.decode(pl);
+                            s.speed = sp.parse().unwrap_or(1);
+                        }
+                    }
+                } else if let Some(rest) = l.strip_prefix("M ") {
+                    let v: Vec<i32> = rest.split(' ').filter_map(|x| x.parse().ok()).collect();
+                    net.peer_plot = v.first().and_then(|&x| (x >= 0).then_some(x as usize));
+                    net.peer_kind = v.get(1).and_then(|&x| (x >= 0).then_some(x as usize));
+                }
+            }
+            net::Role::Off => {}
+        }
+    }
+    if !net.connected {
+        return;
+    }
+    net.timer -= time.delta_secs();
+    if net.timer <= 0.0 {
+        net.timer = 0.12;
+        if net.role == net::Role::Host {
+            let line = format!("S|{}|{}|{}", plots.encode(), s.speed, s.game.encode());
+            net.send(&line);
+        }
+        let cur = (hud.hover, hud.selected.map(world::kind_code));
+        if cur != net.sent_cursor {
+            net.sent_cursor = cur;
+            let line = format!("M {} {}", cur.0.map(|v| v as i32).unwrap_or(-1), cur.1.map(|v| v as i32).unwrap_or(-1));
+            net.send(&line);
+        }
+    }
+}
+
+fn run_sim(time: Res<Time>, mut s: ResMut<Sess>, hud: Res<Hud>, net: Res<net::Net>) {
+    if net.role == net::Role::Client {
+        return; // у гостя город считает хост
+    }
+    let hosting = net.role == net::Role::Host && net.connected;
+    if (hud.screen != Screen::Play && !hosting) || s.speed == 0 || s.game.state != sim::State::Play {
+        return;
+    }
+    s.acc += time.delta_secs() * s.speed as f32;
+    let mut n = 0;
+    while s.acc >= 0.1 && n < 40 {
+        if hud.autoplay {
+            sim::bot_step(&mut s.game);
+        }
+        s.game.tick();
+        s.acc -= 0.1;
+        n += 1;
+    }
+    if s.acc > 0.5 {
+        s.acc = 0.0;
+    }
+}
+
+fn ground_hit(cam: &Camera, cam_tr: &GlobalTransform, p: Vec2) -> Option<Vec2> {
+    let ray = cam.viewport_to_world(cam_tr, p).ok()?;
+    if ray.direction.y.abs() < 1e-5 {
+        return None;
+    }
+    let t = -ray.origin.y / ray.direction.y;
+    if t < 0.0 {
+        return None;
+    }
+    let hit = ray.origin + *ray.direction * t;
+    Some(Vec2::new(hit.x, hit.z))
+}
+
+fn input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cam_q: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    folks: Query<(Entity, &Transform), With<world::folk::Citizen>>,
+    nodes: Res<world::nodes::Nodes>,
+    mut sel: ResMut<world::chores::Sel>,
+    mut rng: ResMut<Rng>,
+    mut commands: Commands,
+    mut s: ResMut<Sess>,
+    mut hud: ResMut<Hud>,
+    mut plots: ResMut<Plots>,
+    mut net: ResMut<net::Net>,
+) {
+    let Ok(win) = windows.single() else { return };
+    hud.hover = None;
+    if hud.screen != Screen::Play {
+        return;
+    }
+    if net.role != net::Role::Client {
+        if keys.just_pressed(KeyCode::Space) {
+            s.speed = if s.speed == 0 { 1 } else { 0 };
+        }
+        for (k, v) in [(KeyCode::Digit1, 1), (KeyCode::Digit2, 2), (KeyCode::Digit3, 4)] {
+            if keys.just_pressed(k) {
+                s.speed = v;
+            }
+        }
+    }
+    if keys.just_pressed(KeyCode::Tab) {
+        hud.show_manage = !hud.show_manage;
+    }
+    let hotkeys = [
+        (KeyCode::KeyQ, Kind::B(0)),
+        (KeyCode::KeyW, Kind::B(1)),
+        (KeyCode::KeyE, Kind::B(2)),
+        (KeyCode::KeyR, Kind::B(3)),
+        (KeyCode::KeyT, Kind::B(4)),
+        (KeyCode::KeyY, Kind::B(5)),
+        (KeyCode::KeyU, Kind::Chapel),
+    ];
+    for (k, kind) in hotkeys {
+        if keys.just_pressed(k) {
+            hud.selected = Some(kind);
+        }
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        hud.selected = None;
+    }
+    let Some(p) = win.cursor_position() else { return };
+    if hud.over_ui || !hud.free.contains(egui::pos2(p.x, p.y)) {
+        return;
+    }
+    let Ok((cam, cam_tr)) = cam_q.single() else { return };
+    let Some(w) = ground_hit(cam, cam_tr, p) else { return };
+    hud.hover = (0..world::N_PLOTS)
+        .map(|i| (i, world::plot_pos(i).distance(w)))
+        .filter(|(_, d)| *d < world::PLOT_R * 1.05)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i);
+    if mouse.just_pressed(MouseButton::Left) {
+        if let (Some(i), Some(kind)) = (hud.hover, hud.selected) {
+            if net.role == net::Role::Client {
+                if plots.slots[i].is_none() {
+                    net.send(&format!("P {} {}", world::kind_code(kind), i));
+                }
+            } else {
+                world::try_place(&mut s.game, &mut plots, kind, i);
+            }
+        }
+    }
+    if net.role != net::Role::Client && hud.selected.is_none() && mouse.just_pressed(MouseButton::Left) {
+        // клик по жителю — выбрать; клик мимо — снять выбор
+        sel.0 = folks
+            .iter()
+            .map(|(e, tr)| (e, Vec2::new(tr.translation.x, tr.translation.z).distance(w)))
+            .filter(|(_, d)| *d < 2.6)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(e, _)| e);
+    }
+    if net.role != net::Role::Client {
+        if let Some(ent) = sel.0 {
+            for (k, job) in [
+                (KeyCode::KeyX, 0u8),
+                (KeyCode::KeyC, 1),
+                (KeyCode::KeyV, 2),
+                (KeyCode::KeyB, 3),
+            ] {
+                if keys.just_pressed(k) {
+                    if job == 3 {
+                        world::chores::release(&mut commands, ent);
+                        continue;
+                    }
+                    let Ok((_, tr)) = folks.get(ent) else { continue };
+                    let here = Vec2::new(tr.translation.x, tr.translation.z);
+                    let Some(j) = world::chores::pick(&nodes, here, job, &mut rng) else { continue };
+                    commands.entity(ent).insert(j);
+                }
+            }
+        }
+    }
+}
+
+fn camera(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
+    mut hud: ResMut<Hud>,
+    mut cam: Query<&mut Transform, With<Camera3d>>,
+) {
+    let dt = time.delta_secs();
+    let yaw = hud.yaw;
+    let fwd = Vec3::new(-yaw.cos(), 0.0, -yaw.sin());
+    let right = Vec3::new(yaw.sin(), 0.0, -yaw.cos());
+
+    let mut d = Vec2::ZERO;
+    if keys.pressed(KeyCode::ArrowLeft) {
+        d.x -= 1.0;
+    }
+    if keys.pressed(KeyCode::ArrowRight) {
+        d.x += 1.0;
+    }
+    if keys.pressed(KeyCode::ArrowUp) {
+        d.y += 1.0;
+    }
+    if keys.pressed(KeyCode::ArrowDown) {
+        d.y -= 1.0;
+    }
+    let mv = right * d.x + fwd * d.y;
+    let k = 30.0 * (hud.dist / 96.0) * dt;
+    hud.target += Vec2::new(mv.x, mv.z) * k;
+
+    if mouse.pressed(MouseButton::Middle) {
+        let k = hud.dist * 0.0017;
+        let w = -right * motion.delta.x + fwd * motion.delta.y;
+        hud.target += Vec2::new(w.x, w.z) * k;
+    }
+    if mouse.just_pressed(MouseButton::Right) {
+        hud.rmb_travel = 0.0;
+    }
+    if mouse.pressed(MouseButton::Right) {
+        hud.rmb_travel += motion.delta.length();
+        hud.yaw -= motion.delta.x * 0.005;
+        hud.pitch = (hud.pitch + motion.delta.y * 0.004).clamp(0.16, 1.42);
+    }
+    if mouse.just_released(MouseButton::Right) && hud.rmb_travel < 7.0 {
+        hud.selected = None;
+    }
+    if scroll.delta.y != 0.0 {
+        hud.dist = (hud.dist * (1.0 - scroll.delta.y * 0.09)).clamp(20.0, 250.0);
+    }
+    if keys.just_pressed(KeyCode::Home) {
+        hud.yaw = -0.9;
+        hud.pitch = 0.62;
+        hud.dist = 78.0;
+        hud.target = Vec2::ZERO;
+    }
+    hud.target = hud.target.clamp(Vec2::splat(-130.0), Vec2::splat(130.0));
+
+    let (yaw, pitch, dist) = (hud.yaw, hud.pitch, hud.dist);
+    let focus = Vec3::new(hud.target.x, 2.5, hud.target.y);
+    let off = Vec3::new(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos()) * dist;
+    if let Ok(mut tr) = cam.single_mut() {
+        tr.translation = focus + off;
+        tr.look_at(focus, Vec3::Y);
+    }
+}

@@ -1,0 +1,554 @@
+//! Зимняя природа: снежный рельеф, хвойный лес, кусты, камни, небо, снегопад и суточный свет.
+use super::geom::*;
+use super::{Art, CLEAR_R, FOREST_R, RADII};
+use crate::{Hud, Rng, Sess};
+use bevy::mesh::SphereKind;
+use bevy::prelude::*;
+use bevy::render::render_resource::Face;
+use frostbound::sim;
+use std::f32::consts::{PI, TAU};
+
+pub const GROUND_SIZE: f32 = 640.0;
+const SNOW_HI: [u8; 3] = [238, 245, 255];
+const SNOW_LO: [u8; 3] = [163, 186, 216];
+const PACKED: [u8; 3] = [150, 158, 176];
+const ROCK: [u8; 3] = [92, 100, 118];
+
+fn sstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+fn mix3(a: [u8; 3], b: [u8; 3], t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    Color::srgb(
+        (a[0] as f32 + (b[0] as f32 - a[0] as f32) * t) / 255.0,
+        (a[1] as f32 + (b[1] as f32 - a[1] as f32) * t) / 255.0,
+        (a[2] as f32 + (b[2] as f32 - a[2] as f32) * t) / 255.0,
+    )
+}
+
+/// Высота наста: площадка города плоско, за ней — дюны, гряды и ложбины.
+pub fn terrain_h(x: f32, z: f32) -> f32 {
+    let r = ops::hypot(x, z);
+    let t = sstep((r - CLEAR_R) / 26.0);
+    let dune = (fbm(x * 0.0085 + 11.0, z * 0.0085 + 5.0) - 0.5) * 11.0;
+    let ridge = 1.0 - (fbm(x * 0.016 + 31.0, z * 0.016 + 17.0) - 0.5).abs() * 2.0;
+    let drift = (fbm(x * 0.05 + 2.0, z * 0.05 + 9.0) - 0.5) * 2.2;
+    (dune + ridge * ridge * 6.5 - 1.6 + drift) * t
+}
+
+
+pub fn ground_mesh() -> Mesh {
+    let segs = 156u32;
+    let half = GROUND_SIZE / 2.0;
+    let step = GROUND_SIZE / segs as f32;
+    let n = (segs + 1) as usize;
+    let mut pos = Vec::with_capacity(n * n);
+    let mut nor = Vec::with_capacity(n * n);
+    let mut col = Vec::with_capacity(n * n);
+    let mut uv = Vec::with_capacity(n * n);
+    let mut idx = Vec::with_capacity(segs as usize * segs as usize * 6);
+    for iz in 0..=segs {
+        for ix in 0..=segs {
+            let x = -half + ix as f32 * step;
+            let z = -half + iz as f32 * step;
+            let y = terrain_h(x, z);
+            let e = 1.2;
+            let nx = terrain_h(x - e, z) - terrain_h(x + e, z);
+            let nz = terrain_h(x, z - e) - terrain_h(x, z + e);
+            let nrm = Vec3::new(nx, 2.0 * e, nz).normalize();
+            pos.push([x, y, z]);
+            nor.push(nrm.to_array());
+            uv.push([x / 9.0, z / 9.0]);
+
+            let r = ops::hypot(x, z);
+            let grain = fbm(x * 0.06 + 4.0, z * 0.06 + 1.0);
+            let mut base = mix3(SNOW_LO, SNOW_HI, grain * 0.85 + 0.15);
+            let town = 1.0 - sstep((r - 26.0) / 24.0);
+            let mut road = 0.0f32;
+            for k in 0..4 {
+                let d = (r - RADII[k]) / 2.4;
+                road = road.max((-d * d).exp());
+            }
+            let radial = ((ops::atan2(z, x) * 5.0).sin().abs() - 0.86).max(0.0) / 0.14;
+            let pack = (town * 0.3 + road * 0.45 + radial * town * 0.3).clamp(0.0, 0.8);
+            base = base.mix(&mix3(PACKED, SNOW_LO, 0.25), pack);
+            // на крутых склонах снег сходит и проступает камень, в ложбинах — синий наст
+            let steep = sstep((0.965 - nrm.y) / 0.11);
+            if steep > 0.0 {
+                let patch = 0.55 + 0.45 * fbm(x * 0.09 + 21.0, z * 0.09 + 7.0);
+                base = base.mix(&mix3(ROCK, SNOW_LO, 0.25 * (1.0 - patch)), steep * patch * 0.9);
+            }
+            let hollow = sstep((-y - 1.2) / 5.0) * (1.0 - town);
+            base = base.mix(&Color::srgb_u8(132, 158, 200), hollow * 0.4);
+            if hash(ix as i32 * 7, iz as i32 * 13) > 0.985 {
+                base = base.mix(&Color::WHITE, 0.5);
+            }
+            let s = base.to_srgba();
+            col.push([s.red, s.green, s.blue, 1.0]);
+        }
+    }
+    for iz in 0..segs {
+        for ix in 0..segs {
+            let a = iz * (segs + 1) + ix;
+            let b = a + 1;
+            let d = a + segs + 1;
+            let e = d + 1;
+            idx.extend_from_slice(&[a, d, b, b, d, e]);
+        }
+    }
+    let mut m = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default());
+    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
+    m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nor);
+    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);
+    m.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+    m.insert_indices(bevy::mesh::Indices::U32(idx));
+    m
+}
+
+// ---------- деревья ----------
+const NEEDLE: [[u8; 3]; 4] = [[26, 62, 50], [33, 74, 56], [22, 54, 46], [40, 84, 60]];
+const TRUNK: [u8; 3] = [66, 50, 38];
+const TREE_SNOW: [u8; 3] = [240, 247, 255];
+
+/// Ель: ярусы конусов, на каждом — снежная шапка.
+pub fn spruce_mesh(variant: usize, cone: &Mesh, cyl: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let needle = mix3(NEEDLE[variant % 4], NEEDLE[(variant + 1) % 4], 0.35);
+    let snow = c(TREE_SNOW[0], TREE_SNOW[1], TREE_SNOW[2]);
+    let trunk = c(TRUNK[0], TRUNK[1], TRUNK[2]);
+    let tiers: &[(f32, f32, f32)] = match variant {
+        0 => &[(2.7, 3.3, 1.5), (2.2, 3.0, 3.1), (1.7, 2.8, 4.7), (1.15, 2.5, 6.2), (0.6, 1.9, 7.6)],
+        1 => &[(2.4, 3.0, 2.0), (1.9, 2.8, 3.8), (1.4, 2.6, 5.4), (0.85, 2.3, 6.9)],
+        2 => &[(3.0, 2.7, 1.2), (2.5, 2.6, 2.6), (2.0, 2.5, 3.9), (1.5, 2.4, 5.2), (1.0, 2.2, 6.4), (0.5, 1.7, 7.5)],
+        _ => &[(2.0, 3.6, 2.6), (1.6, 3.2, 4.6), (1.2, 2.9, 6.4), (0.7, 2.4, 8.0)],
+    };
+    let top = tiers.last().map(|t| t.2 + t.1).unwrap_or(8.0);
+    b.add(cyl, Transform::from_xyz(0.0, top * 0.28, 0.0).with_scale(Vec3::new(0.46, top * 0.56, 0.46)), trunk);
+    for &(r, h, y) in tiers {
+        b.add(cone, Transform::from_xyz(0.0, y, 0.0).with_scale(Vec3::new(r * 2.0, h, r * 2.0)), needle);
+        b.add(
+            cone,
+            Transform::from_xyz(0.0, y + h * 0.66, 0.0).with_scale(Vec3::new(r * 1.34, h * 0.36, r * 1.34)),
+            snow,
+        );
+    }
+    b.build()
+}
+
+pub fn bush_mesh(variant: usize, ico: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let twig = if variant == 0 { c(58, 62, 54) } else { c(74, 62, 50) };
+    let snow = c(TREE_SNOW[0], TREE_SNOW[1], TREE_SNOW[2]);
+    let blobs: &[(f32, f32, f32, f32)] = if variant == 0 {
+        &[(0.0, 0.45, 0.0, 1.05), (0.62, 0.34, 0.24, 0.78), (-0.55, 0.36, -0.3, 0.82), (0.1, 0.3, -0.62, 0.66)]
+    } else {
+        &[(0.0, 0.36, 0.0, 0.9), (-0.5, 0.3, 0.35, 0.7), (0.5, 0.28, -0.3, 0.68)]
+    };
+    for &(x, y, z, s) in blobs {
+        b.at(ico, Vec3::new(x, y, z), twig);
+        b.add(ico, Transform::from_xyz(x, y, z).with_scale(Vec3::splat(s * 1.9)), twig);
+        b.add(ico, Transform::from_xyz(x, y + s * 0.42, z).with_scale(Vec3::new(s * 1.75, s * 1.05, s * 1.75)), snow);
+    }
+    b.build()
+}
+
+pub fn rock_mesh(variant: usize, ico: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let stone = if variant == 0 { c(104, 110, 122) } else { c(84, 90, 102) };
+    let snow = c(TREE_SNOW[0], TREE_SNOW[1], TREE_SNOW[2]);
+    let blobs: &[(f32, f32, f32, f32, f32)] = if variant == 0 {
+        &[(0.0, 0.3, 0.0, 1.5, 0.85), (0.9, 0.2, 0.4, 0.9, 0.6)]
+    } else {
+        &[(0.0, 0.24, 0.0, 1.2, 0.7), (-0.8, 0.18, -0.35, 0.8, 0.5), (0.55, 0.16, -0.7, 0.7, 0.45)]
+    };
+    for &(x, y, z, s, flat) in blobs {
+        b.add(ico, Transform::from_xyz(x, y, z).with_scale(Vec3::new(s * 2.0, s * 2.0 * flat, s * 1.8)), stone);
+        b.add(
+            ico,
+            Transform::from_xyz(x, y + s * flat * 0.62, z).with_scale(Vec3::new(s * 1.85, s * flat * 1.1, s * 1.7)),
+            snow,
+        );
+    }
+    b.build()
+}
+
+// ---------- небо ----------
+pub fn sky_mesh() -> Mesh {
+    let m = Sphere::new(900.0).mesh().kind(SphereKind::Uv { sectors: 32, stacks: 20 }).build();
+    let mut b = MeshBuf::new();
+    b.add(&m, Transform::IDENTITY, Color::WHITE);
+    let zenith = c(46, 92, 158);
+    let horizon = c(198, 216, 236);
+    for i in 0..b.pos.len() {
+        let t = (b.pos[i][1] / 900.0).clamp(-1.0, 1.0);
+        let k = sstep((t + 0.12) / 0.72);
+        let col = horizon.mix(&zenith, k);
+        let s = col.to_srgba();
+        b.col[i] = [s.red, s.green, s.blue, 1.0];
+    }
+    b.build()
+}
+
+pub fn star_mesh(rng: &mut Rng) -> Mesh {
+    let mut b = MeshBuf::new();
+    for _ in 0..260 {
+        let a = rng.f() * TAU;
+        let y = 0.06 + rng.f() * 0.94;
+        let r = ops::sqrt(1.0 - y * y);
+        let d = Vec3::new(a.cos() * r, y, a.sin() * r) * 850.0;
+        let s = 1.1 + rng.f() * 2.4;
+        let right = Vec3::new(-d.z, 0.0, d.x).normalize_or_zero() * s;
+        let up = Vec3::Y * s;
+        b.quad(d - right - up, d + right - up, d + right + up, d - right + up, Color::WHITE);
+    }
+    b.build()
+}
+
+// ---------- компоненты ----------
+#[derive(Component)]
+pub struct Flake {
+    pub u: Vec3,
+    pub v: f32,
+    pub s: f32,
+    pub sway: f32,
+}
+#[derive(Component)]
+pub struct Sky;
+#[derive(Component)]
+pub struct Stars;
+#[derive(Component)]
+pub struct Celestial(pub bool);
+#[derive(Component)]
+pub struct Sun;
+#[derive(Component)]
+pub struct Billboard;
+
+pub fn spawn_sky(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, rng: &mut Rng) {
+    let sky_mat = materials.add(StandardMaterial {
+        unlit: true,
+        fog_enabled: false,
+        cull_mode: Some(Face::Front),
+        base_color: Color::WHITE,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(sky_mesh())),
+        MeshMaterial3d(sky_mat),
+        Transform::IDENTITY,
+        bevy::light::NotShadowCaster,
+        bevy::light::NotShadowReceiver,
+        Sky,
+    ));
+
+    let star_mat = materials.add(StandardMaterial {
+        unlit: true,
+        fog_enabled: false,
+        cull_mode: None,
+        double_sided: true,
+        alpha_mode: AlphaMode::Blend,
+        base_color: ca(255, 255, 255, 0.0),
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(star_mesh(rng))),
+        MeshMaterial3d(star_mat),
+        Transform::IDENTITY,
+        bevy::light::NotShadowCaster,
+        Stars,
+    ));
+
+    let mut cel_buf = MeshBuf::new();
+    cel_buf.add(&disc_mesh(28), Transform::from_rotation(Quat::from_rotation_x(PI / 2.0)), Color::WHITE);
+    let cel_mesh = meshes.add(cel_buf.build());
+    for sun in [true, false] {
+        let mat = materials.add(StandardMaterial {
+            unlit: true,
+            fog_enabled: false,
+            cull_mode: None,
+            double_sided: true,
+            alpha_mode: AlphaMode::Blend,
+            base_color: if sun { ca(255, 236, 190, 0.0) } else { ca(226, 236, 255, 0.0) },
+            ..default()
+        });
+        commands.spawn((
+            Mesh3d(cel_mesh.clone()),
+            MeshMaterial3d(mat),
+            Transform::from_scale(Vec3::splat(if sun { 52.0 } else { 34.0 })),
+            bevy::light::NotShadowCaster,
+            Celestial(sun),
+            Billboard,
+        ));
+    }
+}
+
+pub fn spawn_nature(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    art: &Art,
+    rng: &mut Rng,
+    blocks: &mut super::Blockers,
+    mut nodes: Option<&mut super::nodes::Nodes>,
+) {
+    let cone = cone_mesh(9);
+    let cyl = cyl_mesh(7);
+    let ico = ico_mesh(1);
+    let trees: Vec<Handle<Mesh>> = (0..4).map(|v| meshes.add(spruce_mesh(v, &cone, &cyl))).collect();
+    let bushes: Vec<Handle<Mesh>> = (0..2).map(|v| meshes.add(bush_mesh(v, &ico))).collect();
+    let rocks: Vec<Handle<Mesh>> = (0..2).map(|v| meshes.add(rock_mesh(v, &ico))).collect();
+    let drift = meshes.add(ico_mesh(2));
+
+    let mut scatter = Scatter::new(6.0, 4.6);
+    let mut placed = 0usize;
+    for _ in 0..26000 {
+        if placed >= 1550 {
+            break;
+        }
+        let a = rng.f() * TAU;
+        let r = CLEAR_R + 2.0 + (FOREST_R - CLEAR_R) * ops::sqrt(rng.f());
+        let p = Vec2::new(a.cos() * r, a.sin() * r);
+        let clump = fbm(p.x * 0.011 + 31.0, p.y * 0.011 + 17.0);
+        if rng.f() > clump * 1.55 + 0.12 {
+            continue;
+        }
+        if !scatter.insert(p) {
+            continue;
+        }
+        placed += 1;
+        let s = 0.62 + rng.f() * 0.95 + clump * 0.3;
+        blocks.push(p, s * 0.85 + 0.3);
+        let tilt = Quat::from_euler(EulerRot::YXZ, rng.f() * TAU, rng.range(-0.05, 0.05), rng.range(-0.05, 0.05));
+        let tv = (rng.f() * 4.0) as usize % 4;
+        let v = rng.range(0.9, 1.25);
+        let e = commands
+            .spawn((
+                Mesh3d(trees[tv].clone()),
+                MeshMaterial3d(art.solid.clone()),
+                Transform {
+                    translation: Vec3::new(p.x, terrain_h(p.x, p.y) - 0.25, p.y),
+                    rotation: tilt,
+                    scale: Vec3::new(s, s * v, s),
+                },
+            ))
+            .id();
+        if let Some(t) = nodes.as_mut() {
+            super::nodes::note_tree(t, p, s, e);
+        }
+    }
+
+    let mut scatter = Scatter::new(4.0, 2.6);
+    let mut placed = 0usize;
+    for _ in 0..9000 {
+        if placed >= 470 {
+            break;
+        }
+        let a = rng.f() * TAU;
+        let r = CLEAR_R - 5.0 + (FOREST_R - CLEAR_R + 5.0) * ops::sqrt(rng.f());
+        let p = Vec2::new(a.cos() * r, a.sin() * r);
+        if !scatter.insert(p) {
+            continue;
+        }
+        placed += 1;
+        let s = rng.range(0.7, 1.7);
+        blocks.push(p, s * 0.6 + 0.25);
+        commands.spawn((
+            Mesh3d(bushes[(rng.f() * 2.0) as usize % 2].clone()),
+            MeshMaterial3d(art.solid.clone()),
+            Transform {
+                translation: Vec3::new(p.x, terrain_h(p.x, p.y) - 0.1, p.y),
+                rotation: Quat::from_rotation_y(rng.f() * TAU),
+                scale: Vec3::splat(s),
+            },
+        ));
+    }
+
+    let mut scatter = Scatter::new(7.0, 5.0);
+    let mut placed = 0usize;
+    for _ in 0..6000 {
+        if placed >= 210 {
+            break;
+        }
+        let a = rng.f() * TAU;
+        let r = CLEAR_R - 8.0 + (FOREST_R - CLEAR_R + 8.0) * ops::sqrt(rng.f());
+        let p = Vec2::new(a.cos() * r, a.sin() * r);
+        if !scatter.insert(p) {
+            continue;
+        }
+        placed += 1;
+        let s = rng.range(0.6, 2.1);
+        blocks.push(p, s * 0.75 + 0.25);
+        commands.spawn((
+            Mesh3d(rocks[(rng.f() * 2.0) as usize % 2].clone()),
+            MeshMaterial3d(art.solid.clone()),
+            Transform {
+                translation: Vec3::new(p.x, terrain_h(p.x, p.y) - 0.2, p.y),
+                rotation: Quat::from_rotation_y(rng.f() * TAU),
+                scale: Vec3::new(s, s * rng.range(0.6, 1.0), s),
+            },
+        ));
+    }
+
+    for _ in 0..170 {
+        let a = rng.f() * TAU;
+        let r = 20.0 + (FOREST_R - 20.0) * ops::sqrt(rng.f());
+        let (x, z) = (a.cos() * r, a.sin() * r);
+        let s = rng.range(3.0, 11.0);
+        commands.spawn((
+            Mesh3d(drift.clone()),
+            MeshMaterial3d(art.snow_drift.clone()),
+            Transform {
+                translation: Vec3::new(x, terrain_h(x, z) - s * 0.16, z),
+                rotation: Quat::from_rotation_y(rng.f() * TAU),
+                scale: Vec3::new(s, s * 0.3, s * rng.range(0.6, 1.0)),
+            },
+        ));
+    }
+}
+
+pub fn spawn_snow(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art, rng: &mut Rng) {
+    let quad = meshes.add(quad_mesh());
+    for _ in 0..950 {
+        commands.spawn((
+            Mesh3d(quad.clone()),
+            MeshMaterial3d(art.flake.clone()),
+            Transform::from_scale(Vec3::splat(0.2)),
+            bevy::light::NotShadowCaster,
+            Flake {
+                u: Vec3::new(rng.f(), rng.f(), rng.f()),
+                v: rng.range(2.2, 5.4),
+                s: rng.range(0.09, 0.24),
+                sway: rng.f() * TAU,
+            },
+            Billboard,
+        ));
+    }
+}
+
+// ---------- системы ----------
+pub fn billboards(cam: Query<&Transform, With<Camera3d>>, mut q: Query<&mut Transform, (With<Billboard>, Without<Camera3d>)>) {
+    let Ok(c) = cam.single() else { return };
+    for mut t in &mut q {
+        t.rotation = c.rotation;
+    }
+}
+
+pub fn snow(time: Res<Time>, s: Res<Sess>, hud: Res<Hud>, mut q: Query<(&mut Flake, &mut Transform)>) {
+    let dt = time.delta_secs();
+    let t = time.elapsed_secs();
+    let ramp = sim::storm_ramp(s.game.hour / 24.0) as f32;
+    let center = Vec3::new(hud.target.x, 26.0, hud.target.y);
+    let vol = Vec3::new(190.0, 78.0, 190.0);
+    for (mut f, mut tr) in &mut q {
+        f.u.y -= (f.v + ramp * 9.0) / vol.y * dt;
+        f.u.x += ((t * 0.8 + f.sway).sin() * 0.35 + 0.5 + ramp * 13.0) / vol.x * dt;
+        f.u.z += ((t * 0.6 + f.sway * 1.7).cos() * 0.3 + ramp * 3.0) / vol.z * dt;
+        f.u = Vec3::new(f.u.x.rem_euclid(1.0), f.u.y.rem_euclid(1.0), f.u.z.rem_euclid(1.0));
+        tr.translation = center + (f.u - Vec3::splat(0.5)) * vol;
+        let sz = f.s * (1.0 + ramp * 0.4);
+        tr.scale = Vec3::new(sz * (1.0 + ramp * 2.6), sz, sz);
+    }
+}
+
+/// Солнце, луна, ambient, туман и небо по игровому часу и буре.
+pub fn sky_light(
+    s: Res<Sess>,
+    mut sun_q: Query<&mut Transform, (With<Sun>, Without<Celestial>)>,
+    mut light: Query<&mut DirectionalLight, With<Sun>>,
+    mut amb: Query<&mut AmbientLight, With<Camera3d>>,
+    mut fog: Query<&mut DistanceFog, With<Camera3d>>,
+    mut clear: ResMut<ClearColor>,
+    mut sky: Query<&mut MeshMaterial3d<StandardMaterial>, With<Sky>>,
+    mut stars: Query<&mut MeshMaterial3d<StandardMaterial>, (With<Stars>, Without<Sky>)>,
+    mut celest: Query<(&Celestial, &mut Transform, &mut MeshMaterial3d<StandardMaterial>), (Without<Sky>, Without<Stars>, Without<Sun>)>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    cam: Query<&Transform, (With<Camera3d>, Without<Sun>, Without<Celestial>)>,
+) {
+    let g = &s.game;
+    let h = (g.hour % 24.0) as f32;
+    let ang = (h - 6.0) / 12.0 * PI;
+    let elev = ang.sin();
+    let day = (elev * 2.4).clamp(0.0, 1.0);
+    let dusk = ((elev.abs() * 5.0).clamp(0.0, 1.0) - 1.0).abs() * (1.0 - day);
+    let ramp = sim::storm_ramp(g.hour / 24.0) as f32;
+    let sun_dir = Vec3::new(ang.cos(), elev * 0.85, -0.45).normalize_or_zero();
+
+    if let Ok(mut tr) = sun_q.single_mut() {
+        *tr = Transform::from_translation(sun_dir * 120.0).looking_at(Vec3::ZERO, Vec3::Y);
+    }
+    if let Ok(mut l) = light.single_mut() {
+        let warm = c(255, 176, 110);
+        let noon = c(214, 228, 255);
+        let moon = c(112, 142, 220);
+        l.color = if day > 0.02 { noon.mix(&warm, (dusk * 1.15).min(1.0)) } else { moon };
+        l.illuminance = 130.0 + day * 1900.0 * (1.0 - ramp * 0.5);
+    }
+    let night_amb = c(58, 82, 138);
+    let day_amb = c(150, 176, 220);
+    if let Ok(mut a) = amb.single_mut() {
+        a.color = night_amb.mix(&day_amb, day).mix(&c(206, 220, 236), ramp * 0.6);
+        a.brightness = 15.0 + day * 19.0 + ramp * 12.0;
+    }
+
+    let horizon_day = c(196, 214, 234);
+    let horizon_night = c(14, 21, 42);
+    let storm_col = c(206, 219, 234);
+    let dusk_col = c(238, 168, 138);
+    let fog_col = horizon_night.mix(&horizon_day, day).mix(&dusk_col, (dusk * 0.5).min(0.5) * (1.0 - ramp)).mix(&storm_col, ramp * 0.85);
+    if let Ok(mut f) = fog.single_mut() {
+        f.color = fog_col;
+        f.falloff = FogFalloff::ExponentialSquared { density: 0.0017 + ramp * 0.0048 };
+    }
+    clear.0 = fog_col;
+
+    if let Ok(m) = sky.single_mut() {
+        if let Some(mut mat) = materials.get_mut(&m.0) {
+            let tint = c(30, 40, 74).mix(&Color::WHITE, day).mix(&c(222, 230, 240), ramp * 0.8);
+            mat.base_color = tint;
+        }
+    }
+    if let Ok(m) = stars.single_mut() {
+        if let Some(mut mat) = materials.get_mut(&m.0) {
+            mat.base_color = ca(255, 255, 255, (1.0 - day) * (1.0 - ramp) * 0.85);
+        }
+    }
+    let Ok(cam_tr) = cam.single() else { return };
+    for (cel, mut tr, m) in &mut celest {
+        let dir = if cel.0 { sun_dir } else { -sun_dir };
+        tr.translation = cam_tr.translation + dir * 820.0;
+        let up = if dir.y > -0.02 { 1.0 } else { 0.0 };
+        if let Some(mut mat) = materials.get_mut(&m.0) {
+            let a = if cel.0 { day * (1.0 - ramp * 0.9) } else { (1.0 - day) * (1.0 - ramp) };
+            mat.base_color = if cel.0 { ca(255, 240, 200, a * up) } else { ca(228, 238, 255, a * up * 0.9) };
+        }
+    }
+}
+
+/// Яркость дня 0..1 по игровому часу.
+pub fn daylight(hour: f64) -> f32 {
+    let h = (hour % 24.0) as f32;
+    ((h - 6.0) / 12.0 * PI).sin().mul_add(2.4, 0.0).clamp(0.0, 1.0)
+}
+
+/// Окна и фонари: днём почти не светятся, ночью и в бурю горят тёплым светом.
+pub fn window_lights(
+    s: Res<Sess>,
+    art: Res<Art>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut lamps: Query<&mut PointLight, With<super::town::LampLight>>,
+    mut last: Local<f32>,
+) {
+    let g = &s.game;
+    let ramp = sim::storm_ramp(g.hour / 24.0) as f32;
+    let dark = (1.0 - daylight(g.hour) * (1.0 - ramp * 0.6)).clamp(0.0, 1.0);
+    if (dark - *last).abs() < 0.01 {
+        return;
+    }
+    *last = dark;
+    if let Some(mut m) = materials.get_mut(&art.window) {
+        let k = 0.16 + 0.84 * dark;
+        m.emissive = LinearRgba::rgb(1.9 * k, 1.1 * k, 0.4 * k);
+    }
+    for mut l in &mut lamps {
+        l.intensity = 13_000.0 * dark * dark;
+    }
+}
