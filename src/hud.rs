@@ -383,7 +383,7 @@ fn cost_txt((wood, steel): (f64, f64)) -> String {
     if steel > 0.0 { format!("{wood:.0} дер. + {steel:.0} ст.") } else { format!("{wood:.0} дер.") }
 }
 fn cost_short((wood, steel): (f64, f64)) -> String {
-    if steel > 0.0 { format!("{wood:.0}д {steel:.0}с") } else { format!("{wood:.0}д") }
+    if steel > 0.0 { format!("{wood:.0}{} {steel:.0}{}", tr("д"), tr("с")) } else { format!("{wood:.0}{}", tr("д")) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -428,7 +428,7 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
             let lv = g.lvl[b];
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr(SHORT[b])).size(12.5).color(Color32::from_rgb(214, 224, 240)));
-                ui.label(small(format!("×{} · ур. {}", g.count[b], lv)));
+                ui.label(small(format!("×{} · {} {}", g.count[b], tr("ур."), lv)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let cost = g.lvl_cost(b);
                     let ok = lv < sim::MAX_LVL && afford(g, cost);
@@ -449,16 +449,16 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
                 }
             }
         });
-        ui.label(small(format!("Горит: -{:.1} угля/ч · еда: -{:.1}/ч", g.burn_per_hour(), g.food_per_hour())));
+        ui.label(small(format!("{}: -{:.1} {} · {}: -{:.1}/{}", tr("Горит"), g.burn_per_hour(), tr("угля/ч"), tr("еда"), g.food_per_hour(), tr("ч"))));
         ui.separator();
-        ui.label(small(format!("Население {:.0}: больных {:.0}, погибло {:.0}", g.total(), g.sick, g.dead)));
+        ui.label(small(format!("{} {:.0}: {} {:.0}, {} {:.0}", tr("Население"), g.total(), tr("больных"), g.sick, tr("погибло"), g.dead)));
         let cost = g.wall_cost();
         let ok = g.walls < 16 && afford(g, cost);
         let tip = format!("Частокол вокруг города: +2 к защите. Ближайший налёт: сила {:.0} против защиты {:.0}.", g.next_raid_force(), g.defense());
         if ui.add_enabled(ok, egui::Button::new(format!("Укрепить · {} ({}/16)", cost_short(cost), g.walls))).on_hover_text(tip).clicked() {
             cmds.push(Cmd::Wall);
         }
-        ui.label(small(format!("Налёт: сила {:.0} · оружие мастерской: {}", g.next_raid_force(), g.arms)));
+        ui.label(small(format!("{} {:.0} · {}: {}", tr("Налёт: сила"), g.next_raid_force(), tr("оружие мастерской"), g.arms)));
     });
 }
 
@@ -482,16 +482,16 @@ fn scout_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
             } else {
                 format!("идут в «{}»", sim::LOCS[(g.exp_loc as usize).min(sim::LOC_COUNT - 1)].name)
             };
-            ui.label(small(format!("Отряд в пути: {what}, ещё {:.0} ч", g.exp_t.ceil())));
+            ui.label(small(format!("{}: {what}, {} {:.0} {}", tr("Отряд в пути"), tr("ещё"), g.exp_t.ceil(), tr("ч"))));
         } else {
-            ui.label(small(format!("Открыто мест: {} из {}", g.known_count(), sim::LOC_COUNT)));
+            ui.label(small(format!("{}: {} / {}", tr("Открыто мест"), g.known_count(), sim::LOC_COUNT)));
             let can = g.res[2] >= sim::EXPLORE_FOOD && (g.known_count() as usize) < sim::LOC_COUNT;
             if ui.add_enabled(can, egui::Button::new(format!("Разведать неизвестное · {:.0} еды", sim::EXPLORE_FOOD))).clicked() {
                 cmds.push(Cmd::Explore(-1));
             }
         }
         if g.arms > 0 {
-            ui.label(small(format!("Оружие мастерской: {}", g.arms)));
+            ui.label(small(format!("{}: {}", tr("Оружие мастерской"), g.arms)));
         }
     });
 }
@@ -632,7 +632,7 @@ fn play(
     // --- верхняя капсула: время, температура, запасы, скорость ---
     rects[0] = card(ctx, "top", Align2::CENTER_TOP, [0.0, 8.0], |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("День {}/{}", g.day(), WIN_DAY as u32)).strong());
+            ui.label(RichText::new(format!("{} {}/{}", tr("День"), g.day(), WIN_DAY as u32)).strong());
             ui.label(small(format!("{:02}:00", (g.hour % 24.0) as u32)));
             ui.separator();
             ui.colored_label(tcol(g.t_out), format!("{:.0}°", g.t_out)).on_hover_text(tr("Температура снаружи"));
@@ -684,14 +684,14 @@ fn play(
     rects[1] = card(ctx, "city", Align2::LEFT_TOP, [10.0, 62.0], |ui| {
         ui.set_width(196.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Людей: {:.0}", total)).strong());
+            ui.label(RichText::new(format!("{}: {:.0}", tr("Людей"), total)).strong());
             if g.sick >= 1.0 {
                 ui.colored_label(Color32::from_rgb(190, 220, 120), format!("больных {:.0}", g.sick));
             }
         });
         let snow = crate::world::layer::depth_at(g.hour / 24.0);
         if snow > 0.05 {
-            ui.label(small(format!("Снег {:.0} см", snow * 100.0)));
+            ui.label(small(format!("{} {:.0} {}", tr("Снег"), snow * 100.0, tr("см"))));
         }
         for (name, v, col) in [(tr("Надежда"), g.hope, Color32::from_rgb(86, 178, 106)), (tr("Недовольство"), g.disc, Color32::from_rgb(200, 84, 72))] {
             ui.horizontal(|ui| {
@@ -856,7 +856,7 @@ fn play(
                 resp.on_hover_text(tip);
             }
             ui.separator();
-            ui.label(small(format!("Участки {}/{}", g.used(), g.capacity())));
+            ui.label(small(format!("{} {}/{}", tr("Участки"), g.used(), g.capacity())));
             if !room {
                 ui.colored_label(Color32::from_rgb(240, 214, 100), tr("утеплите город"));
             }
