@@ -50,13 +50,14 @@ impl Cine {
 }
 
 /// Пролог: пять кадров о том, как мы здесь оказались и зачем отстраиваться.
+/// Субтитры старта — только английские, независимо от языка интерфейса.
 pub fn intro() -> Vec<Shot> {
     vec![
-        shot("FROSTBOUND", "Зима не кончилась. Города гасли один за другим.", Vec2::new(0.0, 8.0), -0.9, 0.40, 134.0, 4.3),
-        shot("Последний генератор", "Вы дошли сюда с тем, что унесли на себе. Генератор холоден — огонь ещё не разведён.", Vec2::ZERO, -0.55, 0.28, 23.0, 4.6),
-        shot("Шестьдесят выживших", "У вас есть дерево, еда и шестьдесят дней. Дальше — как решите сами.", Vec2::ZERO, 0.5, 0.22, 33.0, 4.4),
-        shot("Отстроить город", "Шахты дают уголь, лесопилки — дерево, охотники — еду. Утепление открывает новые участки.", Vec2::ZERO, 1.5, 0.50, 64.0, 4.6),
-        shot("Пять бурь", "Бури придут одна за другой. Разожгите огонь, сберегите людей — и город выстоит.", Vec2::ZERO, -0.9, 0.58, 104.0, 4.7),
+        shot("FROSTBOUND", "Winter never ended. One by one, the cities went dark.", Vec2::new(0.0, 8.0), -0.9, 0.40, 134.0, 4.3),
+        shot("The Last Generator", "You arrived with what you could carry. The generator is cold — the fire is not lit yet.", Vec2::ZERO, -0.55, 0.28, 23.0, 4.6),
+        shot("Sixty Survivors", "You have wood, food and sixty days. What comes after is your call.", Vec2::ZERO, 0.5, 0.22, 33.0, 4.4),
+        shot("Rebuild the Town", "Mines give coal, sawmills give wood, hunters give food. Insulation opens new plots.", Vec2::ZERO, 1.5, 0.50, 64.0, 4.6),
+        shot("Five Storms", "The storms come one after another. Keep the fire lit, keep your people alive — and the town holds.", Vec2::ZERO, -0.9, 0.58, 104.0, 4.7),
     ]
 }
 
@@ -105,7 +106,14 @@ pub struct Seen {
 }
 
 /// Следит за городом и запускает короткую сцену на постройку, улучшение и открытие.
-pub fn watch(s: Res<Sess>, hud: Res<Hud>, plots: Res<Plots>, mut cine: ResMut<Cine>, mut seen: Local<Seen>) {
+pub fn watch(
+    s: Res<Sess>,
+    hud: Res<Hud>,
+    plots: Res<Plots>,
+    mut cine: ResMut<Cine>,
+    mut seen: Local<Seen>,
+    conf: Res<crate::settings::Settings>,
+) {
     let g = &s.game;
     let remember = |seen: &mut Seen| {
         seen.init = true;
@@ -121,7 +129,9 @@ pub fn watch(s: Res<Sess>, hud: Res<Hud>, plots: Res<Plots>, mut cine: ResMut<Ci
         remember(&mut seen);
         return;
     }
-    if hud.screen != Screen::Play || cine.playing {
+    // наезд играет только в игре, по своему переключателю и не в чистом кадре ради съёмки
+    let allow = conf.cutscenes && !(hud.clean && !hud.mini_cine);
+    if hud.screen != Screen::Play || cine.playing || !allow {
         remember(&mut seen);
         return;
     }

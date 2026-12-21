@@ -1,6 +1,8 @@
+mod audio;
 mod cine;
 mod hud;
 mod net;
+mod settings;
 mod world;
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
@@ -8,7 +10,7 @@ use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::prelude::*;
 use bevy::render::view::Tonemapping;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
-use bevy::window::PrimaryWindow;
+use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, egui};
 use frostbound::sim::{self, Game};
 use world::{Kind, Plots};
@@ -19,6 +21,8 @@ pub enum Screen {
     /// Идёт пролог: мир на паузе, камерой управляет катсцена.
     Cine,
     Play,
+    /// Окно настроек поверх того экрана, откуда его открыли.
+    Settings,
 }
 
 #[derive(Resource)]
@@ -55,13 +59,27 @@ pub struct Hud {
     pub show_stats: bool,
     pub over_ui: bool,
     pub ip_input: String,
+    /// Чистый кадр для промо: интерфейс скрыт, но открытые по таймлайну панели остаются.
+    pub clean: bool,
+    /// Мини-катсцены в чистом кадре (по умолчанию выключены ради съёмки).
+    pub mini_cine: bool,
+    /// Вкладка окна настроек.
+    pub settings_tab: usize,
+    /// Экран, с которого открыли настройки: на него же и возвращаемся.
+    pub settings_from: Screen,
+    /// Строка ссылки, которую только что скопировали во вкладке «Соцсети».
+    pub copied: Option<usize>,
 }
 impl Hud {
     fn new(autoplay: bool) -> Self {
         let intro = std::env::var("FB_INTRO").is_ok();
+        // FB_SETTINGS="4" — сразу открыть окно настроек на этой вкладке (для кадров интерфейса).
+        let settings_at = std::env::var("FB_SETTINGS").ok().map(|v| v.trim().parse::<usize>().unwrap_or(0).min(4));
         let mut h = Hud {
             screen: if intro {
                 Screen::Cine
+            } else if settings_at.is_some() {
+                Screen::Settings
             } else if autoplay {
                 Screen::Play
             } else {
@@ -87,6 +105,11 @@ impl Hud {
             show_stats: std::env::var("FB_STATS").is_ok(),
             over_ui: false,
             ip_input: load_last_ip(),
+            clean: std::env::var("FB_HIDE_UI").is_ok(),
+            mini_cine: std::env::var("FB_CINE").is_ok(),
+            settings_tab: settings_at.unwrap_or(0),
+            settings_from: Screen::Menu,
+            copied: None,
         };
         // FB_CAM="yaw,pitch,dist,tx,tz" — стартовый ракурс для съёмки кадров
         if let Ok(cam) = std::env::var("FB_CAM") {
@@ -100,9 +123,15 @@ impl Hud {
         }
         h
     }
+
+    /// Экран, где город под курсором молчит, а клики по интерфейсу не озвучиваются:
+    /// меню и настройки, открытые из меню. Из настроек посреди партии клики слышно.
+    pub fn ui_quiet(&self) -> bool {
+        self.screen == Screen::Menu || (self.screen == Screen::Settings && self.settings_from != Screen::Play)
+    }
 }
 
-fn data_dir() -> std::path::PathBuf {
+pub(crate) fn data_dir() -> std::path::PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default()
 }
 pub fn tutorial_seen() -> bool {
@@ -146,6 +175,71 @@ impl Rng {
 /// Планы захвата кадров: FB_SHOT="6:shots/day.png,24:shots/night.png".
 #[derive(Resource)]
 struct Shots(Vec<(f32, String)>);
+
+#[derive(Clone, Copy)]
+struct CamKey {
+    t: f32,
+    yaw: f32,
+    pitch: f32,
+    dist: f32,
+    target: Vec2,
+}
+
+/// Ключевые точки камеры: `FB_CAM_PATH="0:a,b,c,d,e|4:f,g,h,i,j"`.
+#[derive(Resource)]
+struct CamPath(Vec<CamKey>);
+
+impl CamPath {
+    fn sample(&self, t: f32) -> Option<(f32, f32, f32, Vec2)> {
+        if self.0.is_empty() {
+            return None;
+        }
+        if self.0.len() == 1 || t <= self.0[0].t {
+            let k = self.0[0];
+            return Some((k.yaw, k.pitch, k.dist, k.target));
+        }
+        let last = self.0[self.0.len() - 1];
+        if t >= last.t {
+            return Some((last.yaw, last.pitch, last.dist, last.target));
+        }
+        let index = self.0.windows(2).position(|w| t >= w[0].t && t <= w[1].t).unwrap_or(0);
+        let (a, b) = (self.0[index], self.0[index + 1]);
+        let span = (b.t - a.t).max(f32::EPSILON);
+        let x = ((t - a.t) / span).clamp(0.0, 1.0);
+        let x = x * x * (3.0 - 2.0 * x);
+        Some((
+            a.yaw + (b.yaw - a.yaw) * x,
+            a.pitch + (b.pitch - a.pitch) * x,
+            a.dist + (b.dist - a.dist) * x,
+            a.target.lerp(b.target, x),
+        ))
+    }
+}
+
+fn parse_cam_path(value: &str) -> CamPath {
+    CamPath(
+        value
+            .split('|')
+            .filter_map(|raw| {
+                let (time, params) = raw.trim().split_once(':')?;
+                let v: Vec<f32> = params
+                    .split(',')
+                    .filter_map(|x| x.trim().parse().ok())
+                    .collect();
+                if v.len() < 5 {
+                    return None;
+                }
+                Some(CamKey {
+                    t: time.trim().parse().ok()?,
+                    yaw: v[0],
+                    pitch: v[1],
+                    dist: v[2],
+                    target: Vec2::new(v[3], v[4]),
+                })
+            })
+            .collect(),
+    )
+}
 
 fn spawn_camera(mut commands: Commands) {
     commands.spawn((
@@ -215,6 +309,15 @@ fn main() {
         }
     }
     let exit_at = std::env::var("FB_EXIT_AT").ok().and_then(|v| v.parse::<f32>().ok());
+    let cam_path = std::env::var("FB_CAM_PATH").map(|v| parse_cam_path(&v)).unwrap_or_else(|_| CamPath(Vec::new()));
+    let window_size = std::env::var("FB_WINDOW")
+        .ok()
+        .and_then(|v| {
+            let (w, h) = v.split_once('x')?;
+            Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
+        })
+        .unwrap_or((1440, 880));
+    let conf = settings::Settings::load();
     let mut cine0 = cine::Cine::default();
     if std::env::var("FB_INTRO").is_ok() {
         cine0.play(cine::intro(), true);
@@ -224,12 +327,19 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Frostbound — последний генератор".into(),
-                resolution: (1440, 880).into(),
+                resolution: window_size.into(),
+                mode: if conf.fullscreen {
+                    WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
+                } else {
+                    WindowMode::Windowed
+                },
+                present_mode: if conf.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync },
                 ..default()
             }),
             ..default()
         }))
         .add_plugins(EguiPlugin::default())
+        .insert_resource(conf)
         .insert_resource(ClearColor(Color::srgb(0.05, 0.07, 0.10)))
         .insert_resource(Sess {
             game,
@@ -242,8 +352,10 @@ fn main() {
         .insert_resource(Plots::new())
         .insert_resource(Rng(0x2545F4914F6CDD1D))
         .insert_resource(Shots(shots))
+        .insert_resource(cam_path)
         .insert_resource(ExitAt(exit_at))
-        .add_systems(Startup, (spawn_camera, world::setup).chain())
+        .init_resource::<audio::Queue>()
+        .add_systems(Startup, (spawn_camera, world::setup, audio::setup).chain())
         .add_systems(
             Update,
             (
@@ -289,6 +401,11 @@ fn main() {
                 cine::watch.after(world::reconcile),
             ),
         )
+        .add_systems(
+            Update,
+            (audio::bridge, audio::play, audio::score).chain().after(run_sim),
+        )
+        .add_systems(Update, settings::apply)
         .add_systems(EguiPrimaryContextPass, hud::ui_system)
         .run();
 }
@@ -305,15 +422,26 @@ fn net_system(
         return;
     }
     let polled = net.poll();
+    // только первый гость выбрасывает в игру и откладывает снимок; следующие приходят на лету
+    let first = net.players() <= 2;
     if polled.connected {
-        hud.screen = Screen::Play;
-        hud.selected = None;
-        if net.role == net::Role::Host {
-            net.timer = 1.0;
+        // кто-то подключился посреди настроек — не выбрасываем из окна, игра и так видна за ним
+        if hud.screen != Screen::Settings {
+            hud.screen = Screen::Play;
+        }
+        if first {
+            hud.selected = None;
+            if net.role == net::Role::Host {
+                net.timer = 1.0;
+            }
         }
     }
-    if polled.closed {
+    if polled.closed && net.role == net::Role::Client {
         hud.screen = Screen::Menu;
+    }
+    if polled.joined.is_some() || polled.left.is_some() {
+        // состав изменился: свой курсор отправим заново, иначе кольца встанут не сразу
+        net.sent_cursor = (None, None);
     }
     for l in polled.lines {
         match net.role {
@@ -329,10 +457,6 @@ fn net_system(
                             world::try_place(&mut s.game, &mut plots, kind, i);
                         }
                     }
-                } else if let Some(rest) = l.strip_prefix("M ") {
-                    let v: Vec<i32> = rest.split(' ').filter_map(|x| x.parse().ok()).collect();
-                    net.peer_plot = v.first().and_then(|&x| (x >= 0).then_some(x as usize));
-                    net.peer_kind = v.get(1).and_then(|&x| (x >= 0).then_some(x as usize));
                 }
             }
             net::Role::Client => {
@@ -344,10 +468,6 @@ fn net_system(
                             s.speed = sp.parse().unwrap_or(1);
                         }
                     }
-                } else if let Some(rest) = l.strip_prefix("M ") {
-                    let v: Vec<i32> = rest.split(' ').filter_map(|x| x.parse().ok()).collect();
-                    net.peer_plot = v.first().and_then(|&x| (x >= 0).then_some(x as usize));
-                    net.peer_kind = v.get(1).and_then(|&x| (x >= 0).then_some(x as usize));
                 }
             }
             net::Role::Off => {}
@@ -366,8 +486,7 @@ fn net_system(
         let cur = (hud.hover, hud.selected.map(world::kind_code));
         if cur != net.sent_cursor {
             net.sent_cursor = cur;
-            let line = format!("M {} {}", cur.0.map(|v| v as i32).unwrap_or(-1), cur.1.map(|v| v as i32).unwrap_or(-1));
-            net.send(&line);
+            net.set_cursor(cur.0, cur.1);
         }
     }
 }
@@ -422,9 +541,22 @@ fn input(
     mut hud: ResMut<Hud>,
     mut plots: ResMut<Plots>,
     mut net: ResMut<net::Net>,
+    mut cue: ResMut<audio::Queue>,
 ) {
     let Ok(win) = windows.single() else { return };
     hud.hover = None;
+    // Настройки открываются и из меню, и из партии; в прологе (Cine) их не звать.
+    if hud.screen != Screen::Cine
+        && (keys.just_pressed(KeyCode::F1) || (hud.screen == Screen::Settings && keys.just_pressed(KeyCode::Escape)))
+    {
+        if hud.screen == Screen::Settings {
+            hud.screen = hud.settings_from;
+        } else {
+            hud.settings_from = hud.screen;
+            hud.copied = None;
+            hud.screen = Screen::Settings;
+        }
+    }
     if hud.screen != Screen::Play {
         return;
     }
@@ -485,8 +617,10 @@ fn input(
                 if plots.slots[i].is_none() {
                     net.send(&format!("P {} {}", world::kind_code(kind), i));
                 }
+            } else if world::try_place(&mut s.game, &mut plots, kind, i) {
+                cue.items.push(audio::Cue::Place);
             } else {
-                world::try_place(&mut s.game, &mut plots, kind, i);
+                cue.items.push(audio::Cue::Error);
             }
         }
     }
@@ -530,6 +664,7 @@ fn camera(
     scroll: Res<AccumulatedMouseScroll>,
     mut hud: ResMut<Hud>,
     cine: Res<cine::Cine>,
+    path: Res<CamPath>,
     mut cam: Query<&mut Transform, With<Camera3d>>,
 ) {
     let dt = time.delta_secs();
@@ -543,6 +678,12 @@ fn camera(
             tr.look_at(focus, Vec3::Y);
         }
         return;
+    }
+    if let Some((yaw, pitch, dist, target)) = path.sample(time.elapsed_secs()) {
+        hud.yaw = yaw;
+        hud.pitch = pitch;
+        hud.dist = dist;
+        hud.target = target;
     }
     let yaw = hud.yaw;
     let fwd = Vec3::new(-yaw.cos(), 0.0, -yaw.sin());

@@ -29,6 +29,7 @@ enum Action {
     Host,
     Join,
     NetBack,
+    Settings,
 }
 
 fn setup_style(ctx: &egui::Context) {
@@ -177,6 +178,7 @@ pub fn ui_system(
     jobs: Query<&world::chores::Job>,
     asm: Res<world::Assembly>,
     mut cine: ResMut<crate::cine::Cine>,
+    mut conf: ResMut<crate::settings::Settings>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
     if !*init {
@@ -200,8 +202,25 @@ pub fn ui_system(
             cine_overlay(&ctx, &cine);
             hud.over_ui = true;
         }
+        Screen::Settings => {
+            hud.free = ctx.viewport_rect();
+            settings(&ctx, &mut hud, &mut conf);
+            hud.over_ui = true;
+        }
         Screen::Play => {
             hud.free = ctx.viewport_rect();
+            if hud.clean {
+                if hud.show_map {
+                    map_panel(&ctx, &s.game, &mut cmds, &mut hud);
+                }
+                if hud.show_stats {
+                    stats_card(&ctx, &s.game, &mut cmds);
+                }
+                if cine.playing {
+                    cine_overlay(&ctx, &cine);
+                }
+                hud.over_ui = hud.show_map || hud.show_stats;
+            } else {
             let rects = play(&ctx, &s.game, &mut hud, &plots, &mut cmds, &mut speed, &mut selected, &mut action, &net, &mut toast);
             hud.rects = rects;
             if !client {
@@ -216,6 +235,7 @@ pub fn ui_system(
                 map_panel(&ctx, &s.game, &mut cmds, &mut hud);
             }
             hud.over_ui = ctx.is_pointer_over_egui() || hud.show_map;
+            }
         }
     }
     for c in cmds {
@@ -243,7 +263,7 @@ pub fn ui_system(
                 hud.tut = Some(0);
                 hud.show_manage = true;
             }
-            if action == Action::NewGame {
+            if action == Action::NewGame && conf.prologue {
                 cine.play(crate::cine::intro(), true);
                 hud.screen = Screen::Cine;
             }
@@ -272,6 +292,11 @@ pub fn ui_system(
             net.stop();
             hud.menu_net = false;
         }
+        Action::Settings => {
+            hud.settings_from = hud.screen;
+            hud.copied = None;
+            hud.screen = Screen::Settings;
+        }
         Action::None => {}
     }
     Ok(())
@@ -283,6 +308,33 @@ fn big_button(ui: &mut egui::Ui, text: &str, primary: bool) -> bool {
         b = b.fill(Color32::from_rgb(196, 112, 48));
     }
     ui.add(b).clicked()
+}
+
+/// Цвета по слотам — те же, что у колец курсоров на участках (`world::Art.peer`).
+const PEER_COLORS: [Color32; net::SLOTS] = [
+    Color32::from_rgb(255, 196, 92),
+    Color32::from_rgb(120, 232, 152),
+    Color32::from_rgb(108, 208, 255),
+    Color32::from_rgb(214, 138, 255),
+];
+
+/// Список мест в лобби: кто в городе и каким цветом подсветят его курсор.
+fn slots(ui: &mut egui::Ui, net: &Net) {
+    for s in 0..net::SLOTS {
+        let here = s == net.slot;
+        let who = if s == 0 { tr("Хост").to_string() } else { format!("{} {}", tr("Игрок"), s) };
+        let (dot, state) = if here {
+            (PEER_COLORS[s], tr("это вы"))
+        } else if net.peer(s).on {
+            (PEER_COLORS[s], tr("в игре"))
+        } else {
+            (Color32::from_rgb(86, 96, 112), tr("свободно"))
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("●").size(14.0).color(dot));
+            ui.label(RichText::new(format!("{who} · {}", state)).size(14.0).color(if here || net.peer(s).on { Color32::WHITE } else { Color32::from_rgb(150, 162, 178) }));
+        });
+    }
 }
 
 fn menu(ctx: &egui::Context, action: &mut Action, can_continue: bool, hud: &mut Hud, net: &mut Net) {
@@ -310,11 +362,14 @@ fn menu(ctx: &egui::Context, action: &mut Action, can_continue: bool, hud: &mut 
                     if big_button(ui, if net.active() { tr("Сетевая игра…") } else { tr("Игра по сети") }, false) {
                         hud.menu_net = true;
                     }
+                    if big_button(ui, tr("Настройки"), false) {
+                        *action = Action::Settings;
+                    }
                     ui.add_space(10.0);
                     ui.label(small(tr("Правая кнопка — поворот · колесо — масштаб")));
                     ui.label(small(tr("Стрелки — сдвиг · Tab — управление · Пробел — пауза")));
                 } else {
-                    ui.label(RichText::new(tr("Игра по сети на двоих")).size(17.0).strong());
+                    ui.label(RichText::new(tr("Игра по сети: до четырёх")).size(17.0).strong());
                     ui.label(small(tr("Вы вместе управляете одним городом.")));
                     ui.add_space(8.0);
                     match net.role {
@@ -330,16 +385,17 @@ fn menu(ctx: &egui::Context, action: &mut Action, can_continue: bool, hud: &mut 
                             }
                         }
                         Role::Host => {
-                            if net.connected {
-                                ui.colored_label(Color32::LIGHT_GREEN, tr("Друг подключён"));
-                            } else {
-                                ui.label(RichText::new(format!("{}:{}", net.local_ip, net::PORT)).size(22.0).strong().color(ACCENT));
-                                ui.label(small(tr("Назовите этот адрес другу. Вы в одной сети Wi-Fi или LAN.")));
-                                ui.label(small(&net.status));
-                            }
+                            ui.label(RichText::new(format!("{}:{}", net.local_ip, net::PORT)).size(22.0).strong().color(ACCENT));
+                            ui.label(small(tr("Назовите этот адрес друзьям. Вы в одной сети Wi-Fi или LAN.")));
+                            ui.add_space(8.0);
+                            slots(ui, net);
+                            ui.add_space(6.0);
+                            ui.label(small(&net.status));
                         }
                         Role::Client => {
-                            ui.label(&net.status);
+                            ui.label(small(&net.status));
+                            ui.add_space(8.0);
+                            slots(ui, net);
                         }
                     }
                     if net.role != Role::Off && !net.status.is_empty() && net.role == Role::Client {
@@ -365,6 +421,113 @@ fn menu(ctx: &egui::Context, action: &mut Action, can_continue: bool, hud: &mut 
             });
         });
     });
+}
+
+const TABS: [&str; 5] = ["Игра", "Звук", "Экран", "Язык", "Соцсети"];
+
+/// Ползунок настройки. Файл пишем, когда палец отпустили, а не каждый кадр перетаскивания.
+fn row_slider(ui: &mut egui::Ui, label: &'static str, v: &mut f32, range: std::ops::RangeInclusive<f32>, pct: bool) -> bool {
+    let mut s = egui::Slider::new(v, range).text(tr(label));
+    if pct {
+        s = s.custom_formatter(|x, _| format!("{:.0}%", x * 100.0));
+    }
+    ui.add(s).drag_stopped()
+}
+
+/// Галочка настройки: применяется в том же кадре, что и нажимается.
+fn row_check(ui: &mut egui::Ui, label: &'static str, note: &'static str, v: &mut bool) -> bool {
+    let clicked = ui.checkbox(v, tr(label)).clicked();
+    ui.label(small(tr(note)));
+    ui.add_space(2.0);
+    clicked
+}
+
+/// Окно настроек: партия, звук, картинка, язык и страницы проекта.
+fn settings(ctx: &egui::Context, hud: &mut Hud, conf: &mut crate::settings::Settings) {
+    egui::Area::new(egui::Id::new("settings"))
+        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            frame().inner_margin(egui::Margin::symmetric(28, 20)).show(ui, |ui| {
+                ui.set_min_size(egui::vec2(520.0, 0.0));
+                ui.spacing_mut().slider_width = 300.0;
+                ui.label(RichText::new(tr("Настройки")).size(26.0).strong().color(Color32::from_rgb(226, 238, 255)));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    for (i, t) in TABS.iter().enumerate() {
+                        if ui.selectable_label(hud.settings_tab == i, tr(*t)).clicked() {
+                            hud.settings_tab = i;
+                            hud.copied = None;
+                        }
+                    }
+                });
+                ui.separator();
+                let mut save = false;
+                match hud.settings_tab {
+                    0 => {
+                        save |= row_check(ui, "Короткие наезды камеры", "Пара секунд на постройку, улучшение или открытие нового участка.", &mut conf.cutscenes);
+                        save |= row_check(ui, "Пролог при новой игре", "Пять кадров о том, как город остался без тепла.", &mut conf.prologue);
+                    }
+                    1 => {
+                        save |= row_slider(ui, "Общая громкость", &mut conf.master, 0.0..=1.0, true);
+                        save |= row_slider(ui, "Музыка", &mut conf.music, 0.0..=1.0, true);
+                        save |= row_slider(ui, "Эффекты", &mut conf.sfx, 0.0..=1.0, true);
+                        ui.add_space(4.0);
+                        ui.label(small(tr("Громкость применяется сразу, в том же кадре — перезапуск не нужен.")));
+                    }
+                    2 => {
+                        save |= row_check(ui, "Полный экран", "Без рамок и заголовка окна — игра занимает весь монитор.", &mut conf.fullscreen);
+                        save |= row_check(ui, "Вертикальная синхронизация", "Выключите, если не хватает кадров, — картинка может рваться.", &mut conf.vsync);
+                        save |= row_slider(ui, "Свечение огня", &mut conf.glow, 0.0..=0.6, true);
+                    }
+                    3 => {
+                        ui.horizontal(|ui| {
+                            for l in i18n::ALL {
+                                if ui.selectable_label(i18n::get() == l, i18n::label(l)).clicked() {
+                                    i18n::set(l);
+                                    crate::save_lang(l);
+                                }
+                            }
+                        });
+                        ui.add_space(4.0);
+                        ui.label(small(tr("Интерфейс меняется сразу, выбор сохраняется между запусками.")));
+                    }
+                    _ => {
+                        for (i, l) in crate::settings::LINKS.iter().enumerate() {
+                            ui.add_space(3.0);
+                            ui.label(RichText::new(tr(l.name)).size(16.0).strong().color(ACCENT));
+                            ui.label(small(tr(l.note)));
+                            ui.horizontal(|ui| {
+                                if ui.button(tr("Открыть")).clicked() {
+                                    crate::settings::open_url(l.url);
+                                }
+                                if ui.button(tr("Копировать")).clicked() {
+                                    ctx.copy_text(l.url.to_string());
+                                    hud.copied = Some(i);
+                                }
+                                if hud.copied == Some(i) {
+                                    ui.label(RichText::new(tr("Ссылка скопирована")).size(12.5).color(Color32::from_rgb(140, 214, 150)));
+                                }
+                            });
+                        }
+                        ui.add_space(4.0);
+                        ui.label(small(tr("Ссылки заданы в игре и ведут на страницы проекта.")));
+                    }
+                }
+                if save {
+                    conf.save();
+                }
+                ui.add_space(12.0);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button(tr("Закрыть")).clicked() {
+                        conf.save();
+                        hud.copied = None;
+                        hud.screen = hud.settings_from;
+                    }
+                    ui.label(small(tr("F1 или Esc — закрыть")));
+                });
+            });
+        });
 }
 
 fn tcol(t: f64) -> Color32 {
@@ -671,11 +834,15 @@ fn play(
             if ui.selectable_label(hud.show_stats, tr("База")).on_hover_text(tr("Статистика базы и уровни построек · N")).clicked() {
                 hud.show_stats = !hud.show_stats;
             }
+            if ui.button(tr("Настройки")).on_hover_text("F1").clicked() {
+                *action = Action::Settings;
+            }
             if ui.button(tr("Меню")).clicked() {
                 *action = Action::Menu;
             }
             if net.connected {
-                ui.colored_label(Color32::LIGHT_GREEN, tr("● онлайн")).on_hover_text(tr("Друг в игре"));
+                ui.colored_label(Color32::LIGHT_GREEN, format!("● {}", net.players()))
+                    .on_hover_text(tr("Игроков в этом городе"));
             }
         });
     });

@@ -991,6 +991,7 @@ pub fn animals(
     mut rng: ResMut<Rng>,
     mut q: Query<(&mut Animal, &mut Transform, &mut Mesh3d), Without<AnimalLeg>>,
     mut legs: Query<&mut Transform, (With<AnimalLeg>, Without<Animal>)>,
+    mut cue: ResMut<crate::audio::Queue>,
     // буферы стаи переиспользуются между кадрами, без аллокаций на кадр
     mut buf: Local<(Vec<Probe>, Vec<Anchor>)>,
 ) {
@@ -1043,6 +1044,12 @@ pub fn animals(
                     if d < 14.0 && (o.y - tr.translation.y).abs() < 3.5 {
                         if a.st != ST_FLEE {
                             kick(&mut commands, &art, tr.translation);
+                            // жертва поднимает тревогу голосом: волк воет, медведь рычит
+                            if o.sp == SP_WOLF {
+                                cue.items.push(crate::audio::Cue::Wolf);
+                            } else if o.sp == SP_BEAR {
+                                cue.items.push(crate::audio::Cue::Bear);
+                            }
                         }
                         a.st = ST_FLEE;
                         a.tmr = a.tmr.max(1.4 + (14.0 - d) * 0.28);

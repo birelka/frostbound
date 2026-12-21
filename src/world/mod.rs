@@ -289,6 +289,8 @@ pub struct Art {
     pub glow_ring: Handle<StandardMaterial>,
     pub ghost_ok: Handle<StandardMaterial>,
     pub ghost_bad: Handle<StandardMaterial>,
+    /// Кольца чужих курсоров — по цвету на каждый слот локальной игры.
+    pub peer: [Handle<StandardMaterial>; crate::net::SLOTS],
     pub frost: Handle<StandardMaterial>,
     pub smoke: Vec<Handle<StandardMaterial>>,
     pub dark: Vec<Handle<StandardMaterial>>,
@@ -432,6 +434,13 @@ pub fn setup(
     let glow_ring = unlit_blend(&mut materials, ca(255, 198, 120, 1.0), LinearRgba::BLACK, true, None);
     let ghost_ok = unlit_blend(&mut materials, ca(120, 232, 152, 0.42), LinearRgba::rgb(0.1, 0.3, 0.14), false, None);
     let ghost_bad = unlit_blend(&mut materials, ca(236, 82, 66, 0.42), LinearRgba::rgb(0.3, 0.05, 0.03), false, None);
+    // цвета колец по слотам: 0 — хост, дальше гости
+    let peer = [
+        unlit_blend(&mut materials, ca(255, 196, 92, 0.72), LinearRgba::rgb(0.42, 0.3, 0.1), false, None),
+        unlit_blend(&mut materials, ca(120, 232, 152, 0.72), LinearRgba::rgb(0.1, 0.34, 0.16), false, None),
+        unlit_blend(&mut materials, ca(108, 208, 255, 0.72), LinearRgba::rgb(0.1, 0.26, 0.38), false, None),
+        unlit_blend(&mut materials, ca(214, 138, 255, 0.72), LinearRgba::rgb(0.3, 0.14, 0.4), false, None),
+    ];
     let frost_m = materials.add(StandardMaterial {
         base_color: ca(172, 212, 255, 0.3),
         perceptual_roughness: 0.25,
@@ -485,6 +494,7 @@ pub fn setup(
         glow_ring,
         ghost_ok,
         ghost_bad,
+        peer,
         frost: frost_m,
         smoke,
         dark,

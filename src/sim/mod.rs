@@ -335,6 +335,10 @@ impl Game {
             (false, STORMS.iter().find(|&&s| s > d).map(|s| s - d).unwrap_or(f64::INFINITY))
         }
     }
+    /// Дней с последней атаки (отрицательно, если первый налёт ещё не назрел).
+    pub fn since_raid(&self) -> f64 {
+        self.hour / 24.0 - self.last_raid
+    }
     pub fn cold_level(&self) -> usize {
         if self.t_in >= -10.0 {
             0

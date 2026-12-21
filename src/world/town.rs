@@ -420,7 +420,7 @@ pub struct BuildingRoot(pub usize);
 #[derive(Component)]
 pub struct LampLight;
 #[derive(Component)]
-pub struct PeerMark;
+pub struct PeerMark(pub usize);
 /// Окно здания: горит, когда внутри кто-то есть.
 #[derive(Component)]
 pub struct WindowPane(pub usize, pub usize);
@@ -453,14 +453,16 @@ pub fn spawn_plots(commands: &mut Commands, art: &Art) {
             PlotVis(i, true),
         ));
     }
-    commands.spawn((
-        Mesh3d(art.m.ring.clone()),
-        MeshMaterial3d(art.ghost_ok.clone()),
-        Transform::from_xyz(0.0, 0.25, 0.0).with_scale(Vec3::splat(PLOT_R * 1.18)),
-        Visibility::Hidden,
-        bevy::light::NotShadowCaster,
-        PeerMark,
-    ));
+    for s in 0..crate::net::SLOTS {
+        commands.spawn((
+            Mesh3d(art.m.ring.clone()),
+            MeshMaterial3d(art.peer[s].clone()),
+            Transform::from_xyz(0.0, 0.25, 0.0).with_scale(Vec3::splat(PLOT_R * (1.18 + 0.18 * s as f32))),
+            Visibility::Hidden,
+            bevy::light::NotShadowCaster,
+            PeerMark(s),
+        ));
+    }
     commands.spawn((
         Mesh3d(art.m.building[0].clone()),
         MeshMaterial3d(art.ghost_ok.clone()),
@@ -769,10 +771,12 @@ pub fn obstacles(plots: Res<Plots>, mut blocks: ResMut<crate::world::Blockers>, 
     blocks.set_dynamic(d);
 }
 
-/// Зелёное кольцо на участке, на который сейчас смотрит друг по сети.
-pub fn update_peer(net: Res<crate::net::Net>, hud: Res<Hud>, mut q: Query<(&mut Transform, &mut Visibility), With<PeerMark>>) {
-    for (mut tr, mut vis) in &mut q {
-        match (net.connected && hud.screen == Screen::Play, net.peer_plot) {
+/// Кольца на участках, куда смотрят остальные участники локальной игры: цвет по слоту.
+pub fn update_peer(net: Res<crate::net::Net>, hud: Res<Hud>, mut q: Query<(&PeerMark, &mut Transform, &mut Visibility)>) {
+    let show = net.connected && hud.screen == Screen::Play;
+    for (mark, mut tr, mut vis) in &mut q {
+        let peer = net.peer(mark.0);
+        match (show && net.shows(mark.0), peer.plot) {
             (true, Some(i)) if i < N_PLOTS => {
                 let p = plot_pos(i);
                 tr.translation = Vec3::new(p.x, 0.25, p.y);
