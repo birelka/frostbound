@@ -56,7 +56,7 @@ pub struct Hud {
 impl Hud {
     fn new(autoplay: bool) -> Self {
         let intro = std::env::var("FB_INTRO").is_ok();
-        Hud {
+        let mut h = Hud {
             screen: if intro {
                 Screen::Cine
             } else if autoplay {
@@ -82,7 +82,18 @@ impl Hud {
             menu_net: false,
             over_ui: false,
             ip_input: load_last_ip(),
+        };
+        // FB_CAM="yaw,pitch,dist,tx,tz" — стартовый ракурс для съёмки кадров
+        if let Ok(cam) = std::env::var("FB_CAM") {
+            let v: Vec<f32> = cam.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            if v.len() >= 5 {
+                h.yaw = v[0];
+                h.pitch = v[1];
+                h.dist = v[2];
+                h.target = Vec2::new(v[3], v[4]);
+            }
         }
+        h
     }
 }
 
@@ -254,6 +265,7 @@ fn main() {
                 world::snow_layer.before(world::citizens),
                 world::footprints.after(world::citizens),
                 world::cleaners.after(world::chores::jobs),
+                world::insects,
                 cine::tick.before(camera),
                 cine::watch.after(world::reconcile),
             ),

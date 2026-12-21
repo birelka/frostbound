@@ -16,6 +16,10 @@ const SP_FOX: u8 = 2;
 const SP_WOLF: u8 = 3;
 const SP_RAVEN: u8 = 4;
 const SP_GROUSE: u8 = 5;
+const SP_BOAR: u8 = 6;
+const SP_BEAR: u8 = 7;
+const SP_OWL: u8 = 8;
+const SP_ERMINE: u8 = 9;
 
 // ---------- состояния ----------
 const ST_IDLE: u8 = 0;
@@ -28,7 +32,7 @@ const ST_FLY: u8 = 5;
 /// Ярко освещённый и натоптанный круг у генератора и кострищ.
 const FIRE_R: f32 = 26.0;
 /// Сколько групповых слотов заводим под куропаток и воронов.
-const N_ANCHORS: usize = 9;
+const N_ANCHORS: usize = 13;
 
 // ---------- палитра зимнего леса ----------
 const DEER_W: [u8; 3] = [152, 134, 116];
@@ -42,6 +46,10 @@ const WOLF_L: [u8; 3] = [162, 162, 160];
 const RAVEN: [u8; 3] = [26, 28, 38];
 const GROUSE: [u8; 3] = [134, 108, 84];
 const BULL: [u8; 3] = [94, 98, 112];
+const BOAR: [u8; 3] = [88, 74, 62];
+const BEAR: [u8; 3] = [112, 78, 52];
+const OWL_D: [u8; 3] = [104, 90, 74];
+const ERMINE: [u8; 3] = [236, 238, 240];
 const BELLY: [u8; 3] = [236, 238, 236];
 const INK: [u8; 3] = [32, 28, 30];
 
@@ -231,6 +239,77 @@ fn grouse_body(bull: bool, bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
     b.build()
 }
 
+/// Кабан: приземистый, щетинистый, с рылом и клыками.
+fn boar_body(coat: [u8; 3], bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let fur = co(coat);
+    let dark = tint(fur, -0.4);
+    let light = tint(fur, 0.25);
+    b.add(sph, Transform::from_xyz(0.0, 0.62, -0.05).with_scale(Vec3::new(0.8, 0.72, 1.2)), fur);
+    b.rot(bm, Vec3::new(0.0, 0.86, 0.08), Vec3::new(0.66, 0.32, 0.84), Quat::from_rotation_x(-0.12), dark);
+    b.sized(bm, Vec3::new(0.0, 0.56, 0.48), Vec3::new(0.62, 0.56, 0.52), fur);
+    b.rot(bm, Vec3::new(0.0, 0.64, 0.92), Vec3::new(0.42, 0.42, 0.5), Quat::from_rotation_x(-0.22), fur);
+    b.rot(cone, Vec3::new(0.0, 0.56, 1.2), Vec3::new(0.26, 0.3, 0.22), Quat::from_rotation_x(PI / 2.0 - 0.12), light);
+    for sx in [-1.0f32, 1.0] {
+        b.rot(cone, Vec3::new(sx * 0.17, 0.88, 0.76), Vec3::new(0.14, 0.22, 0.08), Quat::from_rotation_z(sx * 0.3), dark);
+        b.rot(cone, Vec3::new(sx * 0.17, 0.6, 1.12), Vec3::new(0.05, 0.16, 0.05), Quat::from_rotation_x(0.5), c(232, 226, 206));
+        b.add(sph, Transform::from_xyz(sx * 0.15, 0.72, 1.0).with_scale(Vec3::splat(0.045)), co(INK));
+    }
+    b.build()
+}
+
+/// Медведь: тяжёлый бурый корпус, горб над лопатками, круглые уши.
+fn bear_body(coat: [u8; 3], bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let fur = co(coat);
+    let dark = tint(fur, -0.35);
+    let light = tint(fur, 0.3);
+    b.add(sph, Transform::from_xyz(0.0, 1.06, 0.0).with_scale(Vec3::new(1.05, 1.0, 1.5)), fur);
+    b.add(sph, Transform::from_xyz(0.0, 1.36, 0.5).with_scale(Vec3::new(0.86, 0.72, 0.8)), dark);
+    b.sized(bm, Vec3::new(0.0, 0.74, 0.0), Vec3::new(0.84, 0.24, 1.2), light);
+    b.add(sph, Transform::from_xyz(0.0, 1.24, 1.0).with_scale(Vec3::new(0.74, 0.68, 0.72)), fur);
+    b.rot(cone, Vec3::new(0.0, 1.16, 1.34), Vec3::new(0.3, 0.34, 0.3), Quat::from_rotation_x(PI / 2.0), light);
+    b.add(sph, Transform::from_xyz(0.0, 1.18, 1.46).with_scale(Vec3::splat(0.1)), co(INK));
+    for sx in [-1.0f32, 1.0] {
+        b.add(sph, Transform::from_xyz(sx * 0.32, 1.56, 0.9).with_scale(Vec3::splat(0.17)), dark);
+        b.add(sph, Transform::from_xyz(sx * 0.19, 1.32, 1.26).with_scale(Vec3::splat(0.07)), co(INK));
+    }
+    b.build()
+}
+
+/// Горностай: тонкий белый силуэт, тёмные глазки-бусинки.
+fn ermine_body(coat: [u8; 3], _bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let fur = co(coat);
+    let ink = co(INK);
+    b.add(sph, Transform::from_xyz(0.0, 0.32, -0.04).with_scale(Vec3::new(0.36, 0.34, 0.96)), fur);
+    b.add(sph, Transform::from_xyz(0.0, 0.43, 0.26).with_scale(Vec3::new(0.34, 0.32, 0.34)), fur);
+    b.rot(cone, Vec3::new(0.0, 0.42, 0.45), Vec3::new(0.15, 0.2, 0.15), Quat::from_rotation_x(PI / 2.0), tint(fur, -0.25));
+    for sx in [-1.0f32, 1.0] {
+        b.add(sph, Transform::from_xyz(sx * 0.13, 0.57, 0.28).with_scale(Vec3::new(0.1, 0.15, 0.07)), fur);
+        b.add(sph, Transform::from_xyz(sx * 0.1, 0.48, 0.42).with_scale(Vec3::splat(0.045)), ink);
+    }
+    b.build()
+}
+
+/// Филин: крупная голова с перьевыми «ушками», янтарные глаза, пёстрая грудь.
+fn owl_body(coat: [u8; 3], bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let fur = co(coat);
+    let dark = tint(fur, -0.38);
+    let light = tint(fur, 0.38);
+    b.add(sph, Transform::from_xyz(0.0, 0.34, -0.02).with_scale(Vec3::new(0.64, 0.68, 1.0)), fur);
+    b.sized(bm, Vec3::new(0.0, 0.38, 0.08), Vec3::new(0.56, 0.3, 0.72), light);
+    b.add(sph, Transform::from_xyz(0.0, 0.64, 0.28).with_scale(Vec3::new(0.66, 0.58, 0.58)), fur);
+    b.rot(cone, Vec3::new(0.0, 0.58, 0.54), Vec3::new(0.12, 0.18, 0.12), Quat::from_rotation_x(PI / 2.0 - 0.15), c(60, 56, 52));
+    for sx in [-1.0f32, 1.0] {
+        b.rot(cone, Vec3::new(sx * 0.21, 0.9, 0.28), Vec3::new(0.15, 0.28, 0.1), Quat::from_rotation_z(sx * 0.36), dark);
+        b.add(sph, Transform::from_xyz(sx * 0.19, 0.7, 0.5).with_scale(Vec3::splat(0.115)), c(240, 170, 46));
+        b.add(sph, Transform::from_xyz(sx * 0.19, 0.7, 0.57).with_scale(Vec3::splat(0.06)), co(INK));
+    }
+    b.build()
+}
+
 /// Слежавшийся ком в снежной ямке: так выглядит зверь, пережидающий бурю.
 fn bed_mound(coat: [u8; 3], sph: &Mesh, ico: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
@@ -292,6 +371,10 @@ fn slot_of(sp: u8, grp: u8) -> usize {
     match sp {
         SP_GROUSE => 5 + (grp as usize % 4),
         SP_RAVEN => 4,
+        SP_BOAR => 9,
+        SP_BEAR => 10,
+        SP_OWL => 11,
+        SP_ERMINE => 12,
         _ => sp as usize,
     }
 }
@@ -300,8 +383,25 @@ fn slot_of(sp: u8, grp: u8) -> usize {
 fn hunts(pred: u8, prey: u8) -> bool {
     matches!(
         (pred, prey),
-        (SP_WOLF, SP_DEER) | (SP_WOLF, SP_HARE) | (SP_WOLF, SP_GROUSE) | (SP_WOLF, SP_FOX) | (SP_FOX, SP_HARE) | (SP_FOX, SP_GROUSE)
+        (SP_WOLF, SP_DEER)
+            | (SP_WOLF, SP_HARE)
+            | (SP_WOLF, SP_GROUSE)
+            | (SP_WOLF, SP_FOX)
+            | (SP_WOLF, SP_ERMINE)
+            | (SP_FOX, SP_HARE)
+            | (SP_FOX, SP_GROUSE)
+            | (SP_FOX, SP_ERMINE)
+            | (SP_BEAR, SP_DEER)
+            | (SP_BEAR, SP_BOAR)
+            | (SP_BEAR, SP_ERMINE)
+            | (SP_ERMINE, SP_HARE)
+            | (SP_ERMINE, SP_GROUSE)
     )
+}
+
+/// Крылатые: ворон и филин.
+fn is_flyer(sp: u8) -> bool {
+    matches!(sp, SP_RAVEN | SP_OWL)
 }
 
 fn ring_point(rng: &mut Rng, r0: f32, r1: f32) -> Vec2 {
@@ -363,6 +463,37 @@ fn limb_spots(sp: u8) -> ([Vec3; 4], Vec3) {
         SP_RAVEN => (
             [Vec3::new(0.09, 0.32, -0.02), Vec3::new(-0.09, 0.32, -0.02), Vec3::ZERO, Vec3::ZERO],
             Vec3::new(0.0, 0.3, -0.3),
+        ),
+        SP_BOAR => (
+            [
+                Vec3::new(-0.2, 0.56, 0.42),
+                Vec3::new(0.2, 0.56, 0.42),
+                Vec3::new(-0.2, 0.54, -0.42),
+                Vec3::new(0.2, 0.54, -0.42),
+            ],
+            Vec3::new(0.0, 0.7, -0.72),
+        ),
+        SP_BEAR => (
+            [
+                Vec3::new(-0.32, 0.92, 0.52),
+                Vec3::new(0.32, 0.92, 0.52),
+                Vec3::new(-0.32, 0.88, -0.62),
+                Vec3::new(0.32, 0.88, -0.62),
+            ],
+            Vec3::new(0.0, 1.05, -0.92),
+        ),
+        SP_OWL => (
+            [Vec3::new(0.14, 0.34, -0.04), Vec3::new(-0.14, 0.34, -0.04), Vec3::ZERO, Vec3::ZERO],
+            Vec3::new(0.0, 0.32, -0.36),
+        ),
+        SP_ERMINE => (
+            [
+                Vec3::new(-0.1, 0.26, 0.2),
+                Vec3::new(0.1, 0.26, 0.2),
+                Vec3::new(-0.1, 0.26, -0.24),
+                Vec3::new(0.1, 0.26, -0.24),
+            ],
+            Vec3::new(0.0, 0.36, -0.42),
         ),
         _ => ([Vec3::ZERO; 4], Vec3::ZERO),
     }
@@ -601,6 +732,62 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
             one(commands, art, rng, SP_GROUSE, f as u8, p, body, bed, &[], None, spd, CLEAR_R + 9.0, FOREST_R - 15.0, 0.2, h, 0.0, false);
         }
     }
+
+    // --- кабаны: плотное стадо в чаще, волков не боятся ---
+    let boar = meshes.add(boar_body(BOAR, &bm, &sph, &cone));
+    let boar_leg = meshes.add(hoof_leg(&bm, 0.56, 0.14, tint(co(BOAR), -0.45), co(INK), 0.05));
+    let boar_tail = meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, 0.1, -1.0), 0.24, 0.08, 0.06, 0.8, tint(co(BOAR), -0.2), co(INK)));
+    let boar_herd = ring_point(rng, CLEAR_R + 34.0, FOREST_R - 80.0);
+    for _ in 0..(6 + (rng.f() * 4.0) as usize) {
+        let off = Vec2::new(rng.range(-13.0, 13.0), rng.range(-13.0, 13.0));
+        let p = clamp_band(rng, boar_herd + off, CLEAR_R + 10.0, FOREST_R - 14.0);
+        let spd = rng.range(1.5, 2.1);
+        let h = rng.range(0.86, 1.06);
+        let bl: &Handle<Mesh> = &boar_leg;
+        one(commands, art, rng, SP_BOAR, 0, p, boar.clone(), boar.clone(), &[bl, bl, bl, bl], Some(&boar_tail), spd, CLEAR_R + 10.0, FOREST_R - 12.0, 0.72, h, 0.0, true);
+    }
+
+    // --- медведи: одиночки в глуши, сами охотятся на оленей и кабанов ---
+    let bear = meshes.add(bear_body(BEAR, &bm, &sph, &cone));
+    let bear_leg = meshes.add(hoof_leg(&bm, 0.9, 0.25, tint(co(BEAR), -0.35), co(INK), 0.07));
+    let bear_tail =
+        meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, 0.1, -1.0), 0.22, 0.16, 0.14, 0.0, tint(co(BEAR), -0.2), tint(co(BEAR), -0.2)));
+    for _ in 0..3 {
+        let spot = ring_point(rng, FOREST_R - 115.0, FOREST_R - 36.0);
+        let p = clamp_band(rng, spot, CLEAR_R + 30.0, FOREST_R - 18.0);
+        let spd = rng.range(1.7, 2.3);
+        let h = rng.range(0.96, 1.14);
+        let wl: &Handle<Mesh> = &bear_leg;
+        one(commands, art, rng, SP_BEAR, 0, p, bear.clone(), bear.clone(), &[wl, wl, wl, wl], Some(&bear_tail), spd, CLEAR_R + 18.0, FOREST_R - 14.0, 1.15, h, 0.0, true);
+    }
+
+    // --- горностаи: юркие белые хищники, гоняют зайцев и куропаток ---
+    let erm = meshes.add(ermine_body(ERMINE, &bm, &sph, &cone));
+    let erm_leg = meshes.add(hoof_leg(&bm, 0.3, 0.075, co(ERMINE), tint(co(ERMINE), -0.3), 0.03));
+    let erm_tail = meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, 0.05, -1.0), 0.44, 0.1, 0.09, 0.12, co(ERMINE), co(INK)));
+    for _ in 0..(7 + (rng.f() * 4.0) as usize) {
+        let spot = ring_point(rng, CLEAR_R + 12.0, FOREST_R - 30.0);
+        let p = clamp_band(rng, spot, CLEAR_R + 8.0, FOREST_R - 16.0);
+        let spd = rng.range(2.8, 3.7);
+        let h = rng.range(0.74, 0.96);
+        let el: &Handle<Mesh> = &erm_leg;
+        one(commands, art, rng, SP_ERMINE, 0, p, erm.clone(), erm.clone(), &[el, el, el, el], Some(&erm_tail), spd, CLEAR_R + 8.0, FOREST_R - 14.0, 0.3, h, 0.0, false);
+    }
+
+    // --- филины: ночные птицы над кромкой леса ---
+    let owl = meshes.add(owl_body(OWL_D, &bm, &sph, &cone));
+    let owl_wr = meshes.add(wing_mesh(&bm, 1.0, 0.92, 0.08, tint(co(OWL_D), 0.16)));
+    let owl_wl = meshes.add(wing_mesh(&bm, -1.0, 0.92, 0.08, tint(co(OWL_D), 0.06)));
+    let owl_tail = meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, -0.06, -1.0), 0.36, 0.2, 0.24, 0.02, tint(co(OWL_D), -0.1), tint(co(OWL_D), -0.32)));
+    for i in 0..4 {
+        let p = ring_point(rng, CLEAR_R + 22.0, FOREST_R - 46.0);
+        let spd = rng.range(5.4, 7.2);
+        let h = rng.range(0.72, 0.88);
+        let alt = rng.range(15.0, 27.0);
+        let wr: &Handle<Mesh> = &owl_wr;
+        let wg: &Handle<Mesh> = &owl_wl;
+        one(commands, art, rng, SP_OWL, (i % 2) as u8, p, owl.clone(), owl.clone(), &[wr, wg], Some(&owl_tail), spd, CLEAR_R + 12.0, FOREST_R - 14.0, 0.3, h, alt, false);
+    }
 }
 
 // ---------- поведение ----------
@@ -613,7 +800,7 @@ fn kick(commands: &mut Commands, art: &Art, at: Vec3) {
 /// Новый замысел: состояние, сколько его держать и куда идти.
 fn plan(a: &mut Animal, rng: &mut Rng, an: Anchor, storm: bool) {
     // в бурю все, кто на земле, ложатся в снег
-    if storm && a.sp != SP_RAVEN {
+    if storm && !is_flyer(a.sp) {
         a.st = ST_BED;
         a.fly = 0.0;
         a.tmr = rng.range(9.0, 22.0);
@@ -684,6 +871,54 @@ fn plan(a: &mut Animal, rng: &mut Rng, an: Anchor, storm: bool) {
                 a.tmr = rng.range(12.0, 28.0);
             }
         }
+        SP_BOAR => {
+            if f < 0.5 {
+                a.st = ST_FEED;
+                a.tmr = rng.range(4.0, 10.0);
+            } else if f < 0.8 {
+                a.st = ST_WALK;
+                a.tmr = rng.range(3.0, 8.0);
+            } else {
+                a.st = ST_IDLE;
+                a.tmr = rng.range(2.0, 5.0);
+            }
+        }
+        SP_BEAR => {
+            if f < 0.55 {
+                a.st = ST_WALK;
+                a.tmr = rng.range(6.0, 15.0);
+            } else if f < 0.78 {
+                a.st = ST_FEED;
+                a.tmr = rng.range(4.0, 9.0);
+            } else {
+                a.st = ST_IDLE;
+                a.tmr = rng.range(3.0, 8.0);
+            }
+        }
+        SP_OWL => {
+            let up = a.fly >= 1.0;
+            if !up && f < 0.45 && !storm {
+                a.st = ST_IDLE;
+                a.fly = 0.0;
+                a.tmr = rng.range(4.0, 10.0);
+            } else {
+                a.st = ST_FLY;
+                a.fly = a.alt;
+                a.tmr = rng.range(14.0, 30.0);
+            }
+        }
+        SP_ERMINE => {
+            if f < 0.6 {
+                a.st = ST_WALK;
+                a.tmr = rng.range(2.0, 6.0);
+            } else if f < 0.8 {
+                a.st = ST_FEED;
+                a.tmr = rng.range(1.0, 2.5);
+            } else {
+                a.st = ST_IDLE;
+                a.tmr = rng.range(0.8, 2.0);
+            }
+        }
         _ => {
             if f < 0.5 {
                 a.st = ST_FEED;
@@ -701,7 +936,7 @@ fn plan(a: &mut Animal, rng: &mut Rng, an: Anchor, storm: bool) {
     // цель: стадные держатся центра группы, одиночки — своей кочки
     let lo = a.rmin + 2.0;
     let hi = (a.rmax - 2.0).max(lo + 4.0);
-    let social = matches!(a.sp, SP_DEER | SP_WOLF | SP_GROUSE);
+    let social = matches!(a.sp, SP_DEER | SP_WOLF | SP_GROUSE | SP_BOAR);
     let mut tgt = if social && an.n > 0.5 {
         an.p + Vec2::new(rng.range(-9.0, 9.0), rng.range(-9.0, 9.0))
     } else {
@@ -738,6 +973,10 @@ fn gait_rate(sp: u8) -> f32 {
         SP_FOX => 7.6,
         SP_WOLF => 5.6,
         SP_RAVEN => 3.0,
+        SP_BOAR => 7.0,
+        SP_BEAR => 3.6,
+        SP_OWL => 3.4,
+        SP_ERMINE => 10.5,
         _ => 9.0,
     }
 }
@@ -789,7 +1028,7 @@ pub fn animals(
     for (mut a, mut tr, mut mesh) in q.iter_mut() {
         let p = Vec2::new(tr.translation.x, tr.translation.z);
         let r = p.length();
-        let flyer = a.sp == SP_RAVEN;
+        let flyer = is_flyer(a.sp);
         let air = flyer && a.fly > 1.0;
         let an = anch[slot_of(a.sp, a.grp)];
 
@@ -813,7 +1052,7 @@ pub fn animals(
         }
 
         // --- огни города: разворот наружу ---
-        let keep = FIRE_R + if a.sp == SP_WOLF { 14.0 } else { 0.0 };
+        let keep = FIRE_R + if matches!(a.sp, SP_WOLF | SP_BEAR) { 14.0 } else { 0.0 };
         if !air && bright && r < keep {
             let away = if r > 1.0 { p / r } else { Vec2::new(0.0, 1.0) };
             a.tgt = clamp_band_raw(away * (keep + 20.0), a.rmin, a.rmax);

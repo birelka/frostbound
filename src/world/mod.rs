@@ -4,6 +4,7 @@ pub mod chores;
 pub mod fire;
 pub mod folk;
 pub mod geom;
+pub mod insects;
 pub mod interior;
 pub mod layer;
 pub mod nature;
@@ -15,6 +16,7 @@ pub use fire::{emit, particles, update_fire};
 pub use folk::{Assembly, assemblies, citizens};
 pub use nature::{billboards, sky_light, snow, window_lights};
 pub use layer::{cleaners, footprints, snow_layer};
+pub use insects::insects;
 pub use town::{house_life, obstacles, reconcile, sync_buildings, update_alerts, update_peer, update_pips, update_plots, update_tents};
 
 use crate::Rng;
@@ -508,6 +510,7 @@ pub fn setup(
     fire::spawn_fire(&mut commands, &art, &mut meshes, &mut blocks, &mut rng);
     nodes::spawn_ores(&mut commands, &mut meshes, &art, &mut blocks, &mut rng, &mut world_nodes);
     fauna::spawn_fauna(&mut commands, &mut meshes, &art, &mut rng);
+    insects::spawn_insects(&mut commands, &mut meshes, &art, &mut rng);
     commands.insert_resource(blocks);
     commands.insert_resource(world_nodes);
     commands.init_resource::<chores::Sel>();
