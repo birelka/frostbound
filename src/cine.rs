@@ -2,6 +2,7 @@
 //! улучшение и открытие нового. На время сцены камерой управляет она сама, интерфейс
 //! и симуляция остаются как были (пролог ставит игру на паузу до своего конца).
 use crate::world::{Kind, N_PLOTS, Plots, kind_name, plot_pos};
+use frostbound::i18n::tr;
 use crate::{Hud, Screen, Sess};
 use bevy::prelude::*;
 use frostbound::sim::{BLD_INFO, UPGRADES};
@@ -126,7 +127,7 @@ pub fn watch(s: Res<Sess>, hud: Res<Hud>, plots: Res<Plots>, mut cine: ResMut<Ci
     }
     let mut scene: Option<Shot> = None;
     if g.lit && !seen.lit {
-        scene = Some(shot("Огонь разожжён", "Генератор гудит. В город вернулось тепло.", Vec2::ZERO, -0.7, 0.3, 26.0, 2.8));
+        scene = Some(shot(tr("Огонь разожжён"), tr("Генератор гудит. В город вернулось тепло."), Vec2::ZERO, -0.7, 0.3, 26.0, 2.8));
     }
     for i in 0..N_PLOTS.min(seen.slots.len()) {
         if plots.slots[i] == seen.slots[i] {
@@ -134,21 +135,22 @@ pub fn watch(s: Res<Sess>, hud: Res<Hud>, plots: Res<Plots>, mut cine: ResMut<Ci
         }
         if let Some(k) = plots.slots[i] {
             let text = match k {
-                Kind::B(b) => BLD_INFO[b],
-                Kind::Chapel => "Люди чуть увереннее смотрят вперёд",
+                Kind::B(b) => tr(BLD_INFO[b]),
+                Kind::Chapel => tr("Люди чуть увереннее смотрят вперёд"),
             };
             let yaw = if i % 2 == 0 { 0.55 } else { -0.55 };
-            scene = Some(shot(&format!("Построено: {}", kind_name(k)), text, plot_pos(i), yaw, 0.36, 27.0, 2.4));
+            scene = Some(shot(&format!("{}{}", tr("Построено: "), kind_name(k)), text, plot_pos(i), yaw, 0.36, 27.0, 2.4));
         }
     }
     for i in 0..3 {
         if g.up[i] && !seen.up[i] {
-            let name = UPGRADES[i].0.split(':').next().unwrap_or(UPGRADES[i].0);
-            scene = Some(shot(&format!("Улучшение: {name}"), UPGRADES[i].0, Vec2::ZERO, -0.8, 0.34, 44.0, 2.6));
+            let full = tr(UPGRADES[i].0);
+            let name = full.split(':').next().unwrap_or(full);
+            scene = Some(shot(&format!("{}{}", tr("Улучшение: "), name), full, Vec2::ZERO, -0.8, 0.34, 44.0, 2.6));
         }
     }
     if g.insul > seen.insul {
-        scene = Some(shot(&format!("Утепление: уровень {}", g.insul), "Город теплее, открыты новые участки.", Vec2::ZERO, -0.75, 0.5, 62.0, 2.6));
+        scene = Some(shot(&format!("{}{}", tr("Утепление: уровень "), g.insul), tr("Город теплее, открыты новые участки."), Vec2::ZERO, -0.75, 0.5, 62.0, 2.6));
     }
     remember(&mut seen);
     if let Some(sh) = scene {

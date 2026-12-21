@@ -117,6 +117,17 @@ pub fn load_last_ip() -> String {
 pub fn save_last_ip(ip: &str) {
     let _ = std::fs::write(data_dir().join("frostbound_last_ip.txt"), ip);
 }
+pub fn save_lang(l: frostbound::i18n::Lang) {
+    let _ = std::fs::write(data_dir().join("frostbound_lang.txt"), frostbound::i18n::code(l));
+}
+/// Язык интерфейса: из файла рядом с игрой, иначе из FB_LANG, иначе русский.
+pub fn load_lang() -> frostbound::i18n::Lang {
+    std::fs::read_to_string(data_dir().join("frostbound_lang.txt"))
+        .ok()
+        .and_then(|s| frostbound::i18n::from_code(&s))
+        .or_else(|| std::env::var("FB_LANG").ok().and_then(|s| frostbound::i18n::from_code(&s)))
+        .unwrap_or(frostbound::i18n::Lang::Ru)
+}
 
 #[derive(Resource)]
 pub struct Rng(pub u64);
@@ -182,6 +193,7 @@ fn capture(mut commands: Commands, time: Res<Time>, mut shots: ResMut<Shots>, ex
 struct ExitAt(Option<f32>);
 
 fn main() {
+    frostbound::i18n::set(load_lang());
     let autoplay = std::env::var("FB_AUTOPLAY").is_ok();
     let shots = std::env::var("FB_SHOT")
         .ok()

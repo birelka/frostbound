@@ -42,10 +42,11 @@ pub enum Kind {
     Chapel,
 }
 pub fn kind_name(k: Kind) -> &'static str {
-    match k {
+    let name = match k {
         Kind::B(b) => frostbound::sim::BLD[b],
         Kind::Chapel => "Часовня",
-    }
+    };
+    frostbound::i18n::tr(name)
 }
 pub fn kind_cost(g: &frostbound::sim::Game, k: Kind) -> (f64, f64) {
     match k {
