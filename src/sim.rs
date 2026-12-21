@@ -27,7 +27,7 @@ pub const UPGRADES: [(&str, f64, f64); 3] = [
 ];
 /// (участков в кольце, уровень утепления для открытия)
 pub const RINGS: [(usize, u32); 4] = [(6, 0), (10, 1), (14, 3), (18, 5)];
-const STORMS: [f64; 5] = [8.0, 18.0, 28.0, 38.0, 48.0]; // день начала, каждая буря 3 дня
+pub const STORMS: [f64; 5] = [8.0, 18.0, 28.0, 38.0, 48.0]; // день начала, каждая буря 3 дня
 
 pub struct Spec {
     pub wood: f64,
@@ -102,6 +102,17 @@ pub fn storm_ramp(day: f64) -> f64 {
         .filter(|&&s| day >= s && day < s + 3.0)
         .map(|&s| ((day - s) / 0.5).min((s + 3.0 - day) / 0.5).min(1.0))
         .fold(0.0, f64::max)
+}
+/// Глубина свежего снега в метрах к заданному дню: фоновый снегопад плюс прирост за каждую бурю.
+/// Каждая следующая буря оставляет больше предыдущей. Зависит только от времени, поэтому у хоста и
+/// гостя по сети одинакова; расчистка и тропы — локальный вид и в симуляцию не входят.
+pub fn snow_depth(day: f64) -> f32 {
+    let mut d = 0.09 + day as f32 * 0.0035;
+    for (k, &s) in STORMS.iter().enumerate() {
+        let p = (((day - s) / 3.0) as f32).clamp(0.0, 1.0);
+        d += (0.14 + 0.03 * k as f32) * p * p * (3.0 - 2.0 * p);
+    }
+    d
 }
 /// Уличная температура: тренд к ухудшению, суточный цикл, бури (плавный вход и выход).
 pub fn outdoor(hour: f64) -> f64 {
@@ -690,6 +701,25 @@ impl Cmd {
             "X" => Cmd::Auto,
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod snow_tests {
+    use super::*;
+    #[test]
+    fn snow_only_grows_and_storms_leave_more_each_time() {
+        let mut prev = snow_depth(0.0);
+        for i in 1..=600 {
+            let d = snow_depth(i as f64 * 0.1);
+            assert!(d >= prev - 1e-6, "глубина упала на дне {}", i as f64 * 0.1);
+            prev = d;
+        }
+        let gain = |k: usize| snow_depth(STORMS[k] + 3.0) - snow_depth(STORMS[k]);
+        for k in 1..STORMS.len() {
+            assert!(gain(k) > gain(k - 1), "буря {k} должна оставлять больше предыдущей");
+        }
+        assert!(snow_depth(0.0) < 0.2 && snow_depth(WIN_DAY) > 1.0 && snow_depth(WIN_DAY) < 1.8);
     }
 }
 

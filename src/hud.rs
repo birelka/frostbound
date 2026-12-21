@@ -443,6 +443,10 @@ fn play(
                 ui.colored_label(Color32::from_rgb(190, 220, 120), format!("больных {:.0}", g.sick));
             }
         });
+        let snow = crate::world::layer::depth_at(g.hour / 24.0);
+        if snow > 0.05 {
+            ui.label(small(format!("Снег {:.0} см", snow * 100.0)));
+        }
         for (name, v, col) in [("Надежда", g.hope, Color32::from_rgb(86, 178, 106)), ("Недовольство", g.disc, Color32::from_rgb(200, 84, 72))] {
             ui.horizontal(|ui| {
                 ui.label(small(name));
