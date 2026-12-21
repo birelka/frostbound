@@ -433,6 +433,19 @@ fn scout_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
     });
 }
 
+/// Цвет метки места на карте по его типу (см. sim::LOC_KINDS).
+fn loc_color(kind: u8) -> Color32 {
+    match kind {
+        0 => Color32::from_rgb(130, 186, 236), // озеро
+        1 => Color32::from_rgb(190, 194, 208), // рудник
+        2 => Color32::from_rgb(110, 210, 200), // рыбное место
+        3 => Color32::from_rgb(206, 162, 112), // стан
+        4 => Color32::from_rgb(130, 196, 130), // бор
+        5 => Color32::from_rgb(176, 146, 116), // пещера
+        _ => Color32::from_rgb(228, 122, 98),  // подземелье
+    }
+}
+
 /// Глобальная карта земель: город в центре, открытые места цветом, остальное серым со знаком вопроса.
 fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) {
     let size = egui::vec2(700.0, 560.0);
@@ -493,15 +506,7 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                     }
                 }
                 if g.loc_known(i) {
-                    let col = match l.kind {
-                        0 => Color32::from_rgb(130, 186, 236),
-                        1 => Color32::from_rgb(190, 194, 208),
-                        2 => Color32::from_rgb(110, 210, 200),
-                        3 => Color32::from_rgb(206, 162, 112),
-                        4 => Color32::from_rgb(130, 196, 130),
-                        5 => Color32::from_rgb(176, 146, 116),
-                        _ => Color32::from_rgb(228, 122, 98),
-                    };
+                    let col = loc_color(l.kind);
                     p.circle_filled(pos, 6.0, col);
                     p.circle_stroke(pos, 6.0, egui::Stroke::new(1.2, Color32::from_rgb(8, 12, 20)));
                     if l.danger > 0 {

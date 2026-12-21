@@ -355,14 +355,14 @@ pub struct Animal {
 
 /// Снимок на прошлый кадр — для стаи и реакции на хищника.
 #[derive(Clone, Copy)]
-struct Probe {
+pub struct Probe {
     p: Vec2,
     y: f32,
     sp: u8,
 }
 
 #[derive(Clone, Copy, Default)]
-struct Anchor {
+pub struct Anchor {
     p: Vec2,
     n: f32,
 }
@@ -991,6 +991,8 @@ pub fn animals(
     mut rng: ResMut<Rng>,
     mut q: Query<(&mut Animal, &mut Transform, &mut Mesh3d), Without<AnimalLeg>>,
     mut legs: Query<&mut Transform, (With<AnimalLeg>, Without<Animal>)>,
+    // буферы стаи переиспользуются между кадрами, без аллокаций на кадр
+    mut buf: Local<(Vec<Probe>, Vec<Anchor>)>,
 ) {
     if hud.screen != Screen::Play {
         return;
@@ -1008,9 +1010,10 @@ pub fn animals(
     let bright = g.fuel_ok && g.heat > 0;
     let t = time.elapsed_secs();
 
-    // снимок стаи: позиции и центры групп (обычные буферы, не ECS-локалы)
-    let mut snap: Vec<Probe> = Vec::new();
-    let mut anch: Vec<Anchor> = Vec::new();
+    // снимок стаи: позиции и центры групп (переиспользуемые буферы)
+    let (snap, anch) = &mut *buf;
+    snap.clear();
+    anch.clear();
     anch.resize(N_ANCHORS, Anchor::default());
     for (a, tr, _) in q.iter() {
         let p = Vec2::new(tr.translation.x, tr.translation.z);

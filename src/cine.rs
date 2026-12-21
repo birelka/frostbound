@@ -108,7 +108,10 @@ pub fn watch(s: Res<Sess>, hud: Res<Hud>, plots: Res<Plots>, mut cine: ResMut<Ci
     let g = &s.game;
     let remember = |seen: &mut Seen| {
         seen.init = true;
-        seen.slots = plots.slots.clone();
+        // список участков копируем только когда он реально поменялся
+        if seen.slots != plots.slots {
+            seen.slots.clone_from(&plots.slots);
+        }
         seen.up = g.up;
         seen.insul = g.insul;
         seen.lit = g.lit;

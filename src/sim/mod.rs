@@ -1,6 +1,9 @@
 //! Frostbound: экономика выживания. На скорости ×1 одна реальная секунда = один игровой час.
 use std::f64::consts::TAU;
 
+mod locs;
+pub use locs::*;
+
 pub const DT: f64 = 0.1; // игровых часов за тик
 pub const TICKS_PER_DAY: u64 = 240;
 pub const WIN_DAY: f64 = 60.0;
@@ -23,46 +26,11 @@ pub const EXPED_FOOD: f64 = 25.0;
 pub const EXPLORE_HOURS: f64 = 14.0;
 /// Предел уровня построек.
 pub const MAX_LVL: u32 = 10;
-/// Типы мест вокруг города.
-pub const LOC_KINDS: [&str; 7] = ["Озеро", "Рудник", "Рыбное место", "Стан", "Бор", "Пещера", "Подземелье"];
-pub const DANGER: [&str; 3] = ["спокойно", "опасно", "смертельно"];
-pub const LOC_COUNT: usize = 24;
-/// Место за кромкой леса: имя, тип, опасность (0..2), км от города, направление и добыча [уголь, дерево, еда, сталь].
-pub struct Loc {
-    pub name: &'static str,
-    pub kind: u8,
-    pub danger: u8,
-    pub dist: f32,
-    pub angle: f32,
-    pub loot: [f32; 4],
-}
-pub const LOCS: [Loc; LOC_COUNT] = [
-    Loc { name: "Тихое озеро", kind: 0, danger: 0, dist: 1.4, angle: 0.4, loot: [0.0, 10.0, 40.0, 0.0] },
-    Loc { name: "Кривой рудник", kind: 1, danger: 0, dist: 1.9, angle: 1.1, loot: [30.0, 0.0, 0.0, 18.0] },
-    Loc { name: "Рыбачья заводь", kind: 2, danger: 0, dist: 2.2, angle: 1.9, loot: [0.0, 0.0, 55.0, 0.0] },
-    Loc { name: "Старый стан", kind: 3, danger: 0, dist: 2.6, angle: 2.6, loot: [10.0, 45.0, 10.0, 8.0] },
-    Loc { name: "Еловый бор", kind: 4, danger: 0, dist: 1.6, angle: 3.3, loot: [0.0, 55.0, 15.0, 0.0] },
-    Loc { name: "Мшистая пещера", kind: 5, danger: 1, dist: 3.1, angle: 3.9, loot: [35.0, 0.0, 0.0, 22.0] },
-    Loc { name: "Студёный ключ", kind: 0, danger: 0, dist: 2.8, angle: 4.6, loot: [0.0, 0.0, 45.0, 0.0] },
-    Loc { name: "Заброшенная шахта", kind: 1, danger: 1, dist: 3.4, angle: 5.2, loot: [45.0, 0.0, 0.0, 26.0] },
-    Loc { name: "Бобровая запруда", kind: 2, danger: 0, dist: 3.0, angle: 5.9, loot: [0.0, 20.0, 60.0, 0.0] },
-    Loc { name: "Пепелище", kind: 3, danger: 1, dist: 3.8, angle: 0.9, loot: [20.0, 30.0, 0.0, 15.0] },
-    Loc { name: "Горелый лес", kind: 4, danger: 0, dist: 2.4, angle: 2.2, loot: [0.0, 65.0, 0.0, 0.0] },
-    Loc { name: "Ледяной грот", kind: 5, danger: 1, dist: 4.2, angle: 4.2, loot: [30.0, 0.0, 0.0, 30.0] },
-    Loc { name: "Зеркальное озеро", kind: 0, danger: 1, dist: 4.8, angle: 5.6, loot: [0.0, 0.0, 70.0, 0.0] },
-    Loc { name: "Глубокий рудник", kind: 1, danger: 1, dist: 5.1, angle: 0.2, loot: [70.0, 0.0, 0.0, 40.0] },
-    Loc { name: "Тихая заводь", kind: 2, danger: 0, dist: 4.4, angle: 1.5, loot: [0.0, 0.0, 65.0, 0.0] },
-    Loc { name: "Охотничья стоянка", kind: 3, danger: 0, dist: 5.6, angle: 3.0, loot: [0.0, 40.0, 40.0, 10.0] },
-    Loc { name: "Вековой бор", kind: 4, danger: 1, dist: 3.6, angle: 4.9, loot: [0.0, 90.0, 0.0, 0.0] },
-    Loc { name: "Сырая пещера", kind: 5, danger: 1, dist: 5.9, angle: 2.7, loot: [40.0, 0.0, 0.0, 35.0] },
-    Loc { name: "Тёмное озеро", kind: 0, danger: 1, dist: 6.4, angle: 4.5, loot: [0.0, 0.0, 85.0, 0.0] },
-    Loc { name: "Ржавый рудник", kind: 1, danger: 2, dist: 6.8, angle: 5.3, loot: [60.0, 0.0, 0.0, 55.0] },
-    Loc { name: "Затопленный склеп", kind: 6, danger: 2, dist: 5.5, angle: 1.0, loot: [80.0, 50.0, 60.0, 50.0] },
-    Loc { name: "Каменный лабиринт", kind: 6, danger: 2, dist: 7.2, angle: 3.6, loot: [60.0, 80.0, 40.0, 80.0] },
-    Loc { name: "Ледяная крепость", kind: 6, danger: 2, dist: 8.1, angle: 4.8, loot: [70.0, 60.0, 80.0, 90.0] },
-    Loc { name: "Провал", kind: 6, danger: 2, dist: 9.0, angle: 2.0, loot: [120.0, 120.0, 120.0, 120.0] },
-];
-
+/// Шанс потерять человека в экспедиции по уровню опасности места (0..2).
+const EXPED_RISK: [f64; 3] = [0.0, 0.22, 0.45];
+/// Каждые столько дней — налёт на город, начиная с девятого дня.
+const RAID_EVERY: f64 = 7.0;
+const RAID_FIRST: f64 = 9.0;
 pub const HEAT_NAMES: [&str; 4] = ["Выключен", "Обычный", "Усиленный", "Перегрузка"];
 pub const HEAT_BONUS: [f64; 4] = [0.0, 20.0, 32.0, 45.0]; // °C сверху от уличной
 pub const HEAT_BURN: [f64; 4] = [0.0, 7.0, 13.0, 22.0]; // угля в час при 60 жителях
@@ -311,11 +279,7 @@ impl Game {
             "Экспедиция к месту «{}» вернулась: +{:.0} угля, +{:.0} дерева, +{:.0} еды, +{:.0} стали.",
             l.name, l.loot[0], l.loot[1], l.loot[2], l.loot[3]
         ));
-        let risk = match l.danger {
-            0 => 0.0,
-            1 => 0.22,
-            _ => 0.45,
-        };
+        let risk = EXPED_RISK[(l.danger as usize).min(2)];
         let mut h = self.ticks.wrapping_mul(0x5851_F42D_4C95_7F2D);
         h ^= h >> 33;
         let roll = (h >> 40) as f64 / (1u64 << 24) as f64;
@@ -422,10 +386,13 @@ impl Game {
     pub fn defense(&self) -> f64 {
         self.walls as f64 * 2.0 + self.arms as f64
     }
+    /// Сила налёта в заданный день (растёт со временем).
+    pub fn raid_force(day: f64) -> f64 {
+        4.0 + day * 0.45
+    }
     /// Сила следующего налёта.
     pub fn next_raid_force(&self) -> f64 {
-        let day = self.last_raid + 7.0;
-        4.0 + day * 0.45
+        Self::raid_force(self.last_raid + RAID_EVERY)
     }
     fn pay(&mut self, (wood, steel): (f64, f64)) -> bool {
         if self.res[1] >= wood && self.res[3] >= steel {
@@ -504,7 +471,7 @@ impl Game {
     /// Налёт на город: укрепления и оружие против силы налёта.
     fn raid(&mut self) {
         let day = self.hour / 24.0;
-        let force = 4.0 + day * 0.45;
+        let force = Self::raid_force(day);
         let defense = self.defense();
         if defense >= force {
             self.hope = (self.hope + 4.0).min(100.0);
@@ -628,7 +595,7 @@ impl Game {
         }
 
         // налёты: раз в семь дней, начиная с девятого дня
-        if day >= 9.0 && day - self.last_raid >= 7.0 {
+        if day >= RAID_FIRST && day - self.last_raid >= RAID_EVERY {
             self.last_raid = day;
             self.raid();
         }
