@@ -50,6 +50,7 @@ pub struct Hud {
     /// Прямоугольники интерфейса для подсветки в обучении: верх, город, управление, постройки.
     pub rects: [egui::Rect; 4],
     pub menu_net: bool,
+    pub show_map: bool,
     pub over_ui: bool,
     pub ip_input: String,
 }
@@ -80,6 +81,7 @@ impl Hud {
             tut_seen: tutorial_seen(),
             rects: [egui::Rect::NOTHING; 4],
             menu_net: false,
+            show_map: std::env::var("FB_MAP").is_ok(),
             over_ui: false,
             ip_input: load_last_ip(),
         };
@@ -436,8 +438,15 @@ fn input(
             hud.selected = Some(kind);
         }
     }
+    if keys.just_pressed(KeyCode::KeyM) {
+        hud.show_map = !hud.show_map;
+    }
     if keys.just_pressed(KeyCode::Escape) {
-        hud.selected = None;
+        if hud.show_map {
+            hud.show_map = false;
+        } else {
+            hud.selected = None;
+        }
     }
     let Some(p) = win.cursor_position() else { return };
     if hud.over_ui || !hud.free.contains(egui::pos2(p.x, p.y)) {

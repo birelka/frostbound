@@ -17,6 +17,52 @@ pub const BLD_INFO: [&str; 6] = [
 pub const CAP: u32 = 5; // рабочих на одно здание
 /// Дерево на разжение огня: с этого начинается каждая новая игра.
 pub const IGNITE_WOOD: f64 = 30.0;
+/// Еда на разведку неизвестного места и на экспедицию к известному.
+pub const EXPLORE_FOOD: f64 = 20.0;
+pub const EXPED_FOOD: f64 = 25.0;
+pub const EXPLORE_HOURS: f64 = 14.0;
+/// Предел уровня построек.
+pub const MAX_LVL: u32 = 10;
+/// Типы мест вокруг города.
+pub const LOC_KINDS: [&str; 7] = ["Озеро", "Рудник", "Рыбное место", "Стан", "Бор", "Пещера", "Подземелье"];
+pub const DANGER: [&str; 3] = ["спокойно", "опасно", "смертельно"];
+pub const LOC_COUNT: usize = 24;
+/// Место за кромкой леса: имя, тип, опасность (0..2), км от города, направление и добыча [уголь, дерево, еда, сталь].
+pub struct Loc {
+    pub name: &'static str,
+    pub kind: u8,
+    pub danger: u8,
+    pub dist: f32,
+    pub angle: f32,
+    pub loot: [f32; 4],
+}
+pub const LOCS: [Loc; LOC_COUNT] = [
+    Loc { name: "Тихое озеро", kind: 0, danger: 0, dist: 1.4, angle: 0.4, loot: [0.0, 10.0, 40.0, 0.0] },
+    Loc { name: "Кривой рудник", kind: 1, danger: 0, dist: 1.9, angle: 1.1, loot: [30.0, 0.0, 0.0, 18.0] },
+    Loc { name: "Рыбачья заводь", kind: 2, danger: 0, dist: 2.2, angle: 1.9, loot: [0.0, 0.0, 55.0, 0.0] },
+    Loc { name: "Старый стан", kind: 3, danger: 0, dist: 2.6, angle: 2.6, loot: [10.0, 45.0, 10.0, 8.0] },
+    Loc { name: "Еловый бор", kind: 4, danger: 0, dist: 1.6, angle: 3.3, loot: [0.0, 55.0, 15.0, 0.0] },
+    Loc { name: "Мшистая пещера", kind: 5, danger: 1, dist: 3.1, angle: 3.9, loot: [35.0, 0.0, 0.0, 22.0] },
+    Loc { name: "Студёный ключ", kind: 0, danger: 0, dist: 2.8, angle: 4.6, loot: [0.0, 0.0, 45.0, 0.0] },
+    Loc { name: "Заброшенная шахта", kind: 1, danger: 1, dist: 3.4, angle: 5.2, loot: [45.0, 0.0, 0.0, 26.0] },
+    Loc { name: "Бобровая запруда", kind: 2, danger: 0, dist: 3.0, angle: 5.9, loot: [0.0, 20.0, 60.0, 0.0] },
+    Loc { name: "Пепелище", kind: 3, danger: 1, dist: 3.8, angle: 0.9, loot: [20.0, 30.0, 0.0, 15.0] },
+    Loc { name: "Горелый лес", kind: 4, danger: 0, dist: 2.4, angle: 2.2, loot: [0.0, 65.0, 0.0, 0.0] },
+    Loc { name: "Ледяной грот", kind: 5, danger: 1, dist: 4.2, angle: 4.2, loot: [30.0, 0.0, 0.0, 30.0] },
+    Loc { name: "Зеркальное озеро", kind: 0, danger: 1, dist: 4.8, angle: 5.6, loot: [0.0, 0.0, 70.0, 0.0] },
+    Loc { name: "Глубокий рудник", kind: 1, danger: 1, dist: 5.1, angle: 0.2, loot: [70.0, 0.0, 0.0, 40.0] },
+    Loc { name: "Тихая заводь", kind: 2, danger: 0, dist: 4.4, angle: 1.5, loot: [0.0, 0.0, 65.0, 0.0] },
+    Loc { name: "Охотничья стоянка", kind: 3, danger: 0, dist: 5.6, angle: 3.0, loot: [0.0, 40.0, 40.0, 10.0] },
+    Loc { name: "Вековой бор", kind: 4, danger: 1, dist: 3.6, angle: 4.9, loot: [0.0, 90.0, 0.0, 0.0] },
+    Loc { name: "Сырая пещера", kind: 5, danger: 1, dist: 5.9, angle: 2.7, loot: [40.0, 0.0, 0.0, 35.0] },
+    Loc { name: "Тёмное озеро", kind: 0, danger: 1, dist: 6.4, angle: 4.5, loot: [0.0, 0.0, 85.0, 0.0] },
+    Loc { name: "Ржавый рудник", kind: 1, danger: 2, dist: 6.8, angle: 5.3, loot: [60.0, 0.0, 0.0, 55.0] },
+    Loc { name: "Затопленный склеп", kind: 6, danger: 2, dist: 5.5, angle: 1.0, loot: [80.0, 50.0, 60.0, 50.0] },
+    Loc { name: "Каменный лабиринт", kind: 6, danger: 2, dist: 7.2, angle: 3.6, loot: [60.0, 80.0, 40.0, 80.0] },
+    Loc { name: "Ледяная крепость", kind: 6, danger: 2, dist: 8.1, angle: 4.8, loot: [70.0, 60.0, 80.0, 90.0] },
+    Loc { name: "Провал", kind: 6, danger: 2, dist: 9.0, angle: 2.0, loot: [120.0, 120.0, 120.0, 120.0] },
+];
+
 pub const HEAT_NAMES: [&str; 4] = ["Выключен", "Обычный", "Усиленный", "Перегрузка"];
 pub const HEAT_BONUS: [f64; 4] = [0.0, 20.0, 32.0, 45.0]; // °C сверху от уличной
 pub const HEAT_BURN: [f64; 4] = [0.0, 7.0, 13.0, 22.0]; // угля в час при 60 жителях
@@ -57,6 +103,12 @@ pub enum Cmd {
     Chapel,
     Heat(usize),
     Ignite,
+    /// Разведка: -1 — искать неизвестное место, иначе индекс открытой локации.
+    Explore(i32),
+    /// Поднять уровень построек типа b (1..=10).
+    LevelUp(usize),
+    /// Построить оборонительное укрепление.
+    Wall,
     Upgrade(usize),
     Insulate,
     Overtime,
@@ -88,6 +140,21 @@ pub struct Game {
     pub t_in: f64,
     pub fuel_ok: bool,
     pub starving: bool,
+    /// Битовая маска открытых локаций (24 бита).
+    pub known: u64,
+    /// Оставшиеся часы похода разведки (0 — разведчики на месте).
+    pub exp_t: f64,
+    pub exp_dur: f64,
+    /// Куда ушёл отряд: -1 — в неизвестность, иначе индекс локации.
+    pub exp_loc: i32,
+    /// Оружие, выкованное мастерской: без него в подземелья не пускают.
+    pub arms: u32,
+    arms_acc: f64,
+    /// Уровень построек каждого типа, 1..=10: с ростом уровня работают быстрее и выглядят богаче.
+    pub lvl: [u32; 6],
+    /// Оборонительные укрепления по кругу города.
+    pub walls: u32,
+    last_raid: f64,
     pub state: State,
     pub log: Vec<String>,
     last_dead: f64,
@@ -150,6 +217,15 @@ impl Game {
             t_in: 0.0,
             fuel_ok: false,
             starving: false,
+            known: 0,
+            exp_t: 0.0,
+            exp_dur: 0.0,
+            exp_loc: -1,
+            arms: 0,
+            arms_acc: 0.0,
+            lvl: [1; 6],
+            walls: 0,
+            last_raid: 2.0,
             state: State::Play,
             log: vec![],
             last_dead: 0.0,
@@ -163,6 +239,93 @@ impl Game {
     /// Хватает ли дерева, чтобы разжечь огонь (пока он ещё не горит).
     pub fn can_ignite(&self) -> bool {
         !self.lit && self.res[1] >= IGNITE_WOOD
+    }
+
+    pub fn exploring(&self) -> bool {
+        self.exp_t > 0.0
+    }
+    pub fn loc_known(&self, i: usize) -> bool {
+        i < LOC_COUNT && (self.known >> i) & 1 == 1
+    }
+    pub fn known_count(&self) -> u32 {
+        self.known.count_ones()
+    }
+
+    /// Отправить разведку: `target < 0` — искать неизвестное место, иначе — к открытой локации.
+    fn start_expedition(&mut self, target: i32) {
+        if target < 0 {
+            if self.known.count_ones() as usize >= LOC_COUNT || self.res[2] < EXPLORE_FOOD {
+                return;
+            }
+            self.res[2] -= EXPLORE_FOOD;
+            self.exp_loc = -1;
+            self.exp_t = EXPLORE_HOURS;
+            self.exp_dur = EXPLORE_HOURS;
+            self.note("Разведчики ушли за кромку леса искать новые места.".into());
+            return;
+        }
+        let i = target as usize;
+        if i >= LOC_COUNT || !self.loc_known(i) || self.res[2] < EXPED_FOOD {
+            return;
+        }
+        let l = &LOCS[i];
+        if l.kind == 6 && self.arms < 1 {
+            self.note("В подземелье нужен отряд с оружием: его куёт мастерская.".into());
+            return;
+        }
+        self.res[2] -= EXPED_FOOD;
+        let hours = 6.0 + l.dist as f64 * 2.0;
+        self.exp_loc = i as i32;
+        self.exp_t = hours;
+        self.exp_dur = hours;
+        self.note(format!("Отряд ушёл к месту «{}».", l.name));
+    }
+
+    /// Ещё не открытое место: псевдослучайно, но одинаково у хоста и гостя.
+    fn next_unknown(&self) -> Option<usize> {
+        let mut x = self.ticks.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(0x2545_F491_4F6C_DD1D);
+        x ^= x >> 29;
+        let start = (x % LOC_COUNT as u64) as usize;
+        (0..LOC_COUNT).map(|k| (start + k) % LOC_COUNT).find(|&i| !self.loc_known(i))
+    }
+
+    fn finish_expedition(&mut self) {
+        if self.exp_loc < 0 {
+            match self.next_unknown() {
+                Some(i) => {
+                    self.known |= 1 << i;
+                    let l = &LOCS[i];
+                    self.note(format!("Разведка донесла: {} «{}» — {}.", LOC_KINDS[l.kind as usize], l.name, DANGER[l.danger as usize]));
+                }
+                None => self.note("Разведчики обошли всё вокруг: новых мест не осталось.".into()),
+            }
+            self.exp_loc = -1;
+            return;
+        }
+        let i = (self.exp_loc as usize).min(LOC_COUNT - 1);
+        let l = &LOCS[i];
+        for k in 0..4 {
+            self.res[k] += l.loot[k] as f64;
+        }
+        self.note(format!(
+            "Экспедиция к месту «{}» вернулась: +{:.0} угля, +{:.0} дерева, +{:.0} еды, +{:.0} стали.",
+            l.name, l.loot[0], l.loot[1], l.loot[2], l.loot[3]
+        ));
+        let risk = match l.danger {
+            0 => 0.0,
+            1 => 0.22,
+            _ => 0.45,
+        };
+        let mut h = self.ticks.wrapping_mul(0x5851_F42D_4C95_7F2D);
+        h ^= h >> 33;
+        let roll = (h >> 40) as f64 / (1u64 << 24) as f64;
+        if roll < risk && self.healthy > 1.0 {
+            self.healthy -= 1.0;
+            self.dead += 1.0;
+            self.hope = (self.hope - 3.0).max(0.0);
+            self.note(format!("Экспедиция к месту «{}» потеряла человека.", l.name));
+        }
+        self.exp_loc = -1;
     }
 
     pub fn note(&mut self, s: String) {
@@ -220,7 +383,8 @@ impl Game {
     /// Выработка одного рабочего в час (для лечения в Медпункте — больных в час).
     pub fn per_worker(&self, b: usize) -> f64 {
         let ot = if self.overtime { 1.25 } else { 1.0 };
-        ot * match b {
+        let lv = 1.0 + 0.10 * (self.lvl[b.min(5)] as f64 - 1.0);
+        ot * lv * match b {
             0 => 1.1 * if self.up[0] { 1.3 } else { 1.0 },
             1 => 0.8,
             2 => {
@@ -246,6 +410,22 @@ impl Game {
     pub fn insul_cost(&self) -> (f64, f64) {
         let k = 1.45f64.powi(self.insul as i32);
         (20.0, 15.0 * k)
+    }
+    pub fn lvl_cost(&self, b: usize) -> (f64, f64) {
+        let k = 1.55f64.powi((self.lvl[b] - 1) as i32);
+        (25.0 * k, 8.0 * k)
+    }
+    pub fn wall_cost(&self) -> (f64, f64) {
+        (20.0 + 4.0 * self.walls as f64, 6.0 + 2.0 * self.walls as f64)
+    }
+    /// Защита города от налётов: укрепления и оружие.
+    pub fn defense(&self) -> f64 {
+        self.walls as f64 * 2.0 + self.arms as f64
+    }
+    /// Сила следующего налёта.
+    pub fn next_raid_force(&self) -> f64 {
+        let day = self.last_raid + 7.0;
+        4.0 + day * 0.45
     }
     fn pay(&mut self, (wood, steel): (f64, f64)) -> bool {
         if self.res[1] >= wood && self.res[3] >= steel {
@@ -290,6 +470,20 @@ impl Game {
                     self.note("Огонь разожжён: генератор гудит, в город вернулось тепло.".into());
                 }
             }
+            Cmd::Explore(i) if self.exp_t <= 0.0 => self.start_expedition(i),
+            Cmd::LevelUp(b) if b < 6 && self.lvl[b] < MAX_LVL && self.count[b] > 0 => {
+                let c = self.lvl_cost(b);
+                if self.pay(c) {
+                    self.lvl[b] += 1;
+                    self.note(format!("{}: уровень {} — работа быстрее, здание краше.", BLD[b], self.lvl[b]));
+                }
+            }
+            Cmd::Wall if self.walls < 16 => {
+                if self.pay(self.wall_cost()) {
+                    self.walls += 1;
+                    self.note(format!("Построено укрепление: защита города {} из 16.", self.walls));
+                }
+            }
             Cmd::Upgrade(i) if i < 3 && !self.up[i] => {
                 if self.pay((UPGRADES[i].1, UPGRADES[i].2)) {
                     self.up[i] = true;
@@ -304,6 +498,28 @@ impl Game {
             Cmd::Soup => self.soup = !self.soup,
             Cmd::Auto => self.auto_assign(),
             _ => {}
+        }
+    }
+
+    /// Налёт на город: укрепления и оружие против силы налёта.
+    fn raid(&mut self) {
+        let day = self.hour / 24.0;
+        let force = 4.0 + day * 0.45;
+        let defense = self.defense();
+        if defense >= force {
+            self.hope = (self.hope + 4.0).min(100.0);
+            self.disc = (self.disc - 3.0).max(0.0);
+            self.note(format!("Налёт отбит: защита {:.0} против {:.0}.", defense, force));
+        } else {
+            let breach = force - defense;
+            let lost_food = (self.res[2] * 0.15).min(breach * 8.0);
+            self.res[2] -= lost_food;
+            let lost = (breach * 0.25).min((self.healthy - 1.0).max(0.0));
+            self.healthy -= lost;
+            self.dead += lost;
+            self.hope = (self.hope - 5.0).max(0.0);
+            self.disc = (self.disc + 6.0).min(100.0);
+            self.note(format!("Налёт прорвался ({:.0} против {:.0}): погибло {:.0}, унесено {:.0} еды.", force, defense, lost, lost_food));
         }
     }
 
@@ -392,6 +608,29 @@ impl Game {
                     }
                 }
             }
+        }
+
+        // мастерская куёт снаряжение для дальних походов
+        if self.work[4] > 0 {
+            self.arms_acc += self.work[4] as f64 * 0.25 * DT;
+            while self.arms_acc >= 4.0 && self.arms < 30 {
+                self.arms_acc -= 4.0;
+                self.arms += 1;
+            }
+        }
+        // отряд разведки в поле
+        if self.exp_t > 0.0 {
+            self.exp_t -= DT;
+            if self.exp_t <= 0.0 {
+                self.exp_t = 0.0;
+                self.finish_expedition();
+            }
+        }
+
+        // налёты: раз в семь дней, начиная с девятого дня
+        if day >= 9.0 && day - self.last_raid >= 7.0 {
+            self.last_raid = day;
+            self.raid();
         }
 
         // еда
@@ -499,6 +738,14 @@ pub fn bot_step(g: &mut Game) {
     if g.count[0] >= 3 {
         g.apply(Cmd::Chapel);
     }
+    // разведка: сперва открыть места, потом ходить за добычей
+    if g.exp_t <= 0.0 && g.res[2] > 90.0 {
+        if g.known.count_ones() < 8 {
+            g.apply(Cmd::Explore(-1));
+        } else if let Some(i) = (0..LOC_COUNT).find(|&i| g.loc_known(i) && LOCS[i].kind != 6 && LOCS[i].danger == 0) {
+            g.apply(Cmd::Explore(i as i32));
+        }
+    }
     g.apply(Cmd::Auto);
 }
 
@@ -563,6 +810,90 @@ mod tests {
         assert!(g.lit);
         assert!(g.res[1] < 1.0);
     }
+
+    #[test]
+    fn scouts_open_places_and_expeditions_bring_loot() {
+        let mut g = Game::new();
+        g.res[2] = 2000.0;
+        g.apply(Cmd::Explore(-1));
+        assert!(g.exploring());
+        assert_eq!(g.known_count(), 0, "место открывается только по возвращении");
+        for _ in 0..(EXPLORE_HOURS / DT) as usize + 2 {
+            g.tick();
+        }
+        assert!(!g.exploring());
+        assert_eq!(g.known_count(), 1);
+        let i = (0..LOC_COUNT).find(|&i| g.loc_known(i)).unwrap();
+        g.apply(Cmd::Explore(i as i32));
+        assert!(g.exploring());
+        for _ in 0..((6.0 + LOCS[i].dist as f64 * 2.0) / DT) as usize + 2 {
+            g.tick();
+        }
+        assert!(!g.exploring());
+        assert!(g.log.iter().any(|l| l.contains("вернулась")), "в хронике есть отчёт о походе");
+    }
+
+    #[test]
+    fn levels_speed_work_and_raids_check_defense() {
+        let mut g = Game::new();
+        g.res[1] = 5000.0;
+        g.res[3] = 5000.0;
+        g.res[2] = 5000.0;
+        g.res[0] = 5000.0;
+        g.count[0] = 1;
+        let base = g.per_worker(0);
+        for _ in 0..9 {
+            g.apply(Cmd::LevelUp(0));
+        }
+        assert_eq!(g.lvl[0], 10);
+        g.apply(Cmd::LevelUp(0));
+        assert_eq!(g.lvl[0], 10, "выше десятого уровня не поднять");
+        assert!(g.per_worker(0) > base * 1.8);
+        // налёт без защиты бьёт по городу, с защитой — отбит
+        let mut a = Game::new();
+        a.hour = 11.5 * 24.0;
+        a.ticks = (a.hour / DT) as u64;
+        a.last_raid = 4.5;
+        a.lit = true;
+        a.heat = 1;
+        a.res[0] = 500.0;
+        let hope0 = a.hope;
+        for _ in 0..4 {
+            a.tick();
+        }
+        assert!(a.dead > 0.0 && a.hope < hope0, "налёт без обороны прорвался");
+        let mut b = Game::new();
+        b.hour = 11.5 * 24.0;
+        b.ticks = (b.hour / DT) as u64;
+        b.last_raid = 4.5;
+        b.lit = true;
+        b.heat = 1;
+        b.res[0] = 500.0;
+        b.arms = 30;
+        for _ in 0..4 {
+            b.tick();
+        }
+        assert!(b.dead < 0.01, "с защитой налёт не уносит людей");
+        assert!(b.log.iter().any(|l| l.contains("Налёт отбит")));
+    }
+
+    #[test]
+    fn dungeon_needs_weapons_and_unknown_places_are_grey() {
+        let mut g = Game::new();
+        g.res[2] = 2000.0;
+        let d = (0..LOC_COUNT).find(|&i| LOCS[i].kind == 6).unwrap();
+        g.known |= 1 << d;
+        g.apply(Cmd::Explore(d as i32));
+        assert!(!g.exploring(), "без оружия в подземелье не идут");
+        g.arms = 1;
+        g.apply(Cmd::Explore(d as i32));
+        assert!(g.exploring());
+        // у всех 24 мест есть имя, тип, опасность и добыча
+        assert_eq!(LOCS.len(), 24);
+        for l in LOCS.iter() {
+            assert!(!l.name.is_empty() && l.dist > 0.0 && l.loot.iter().sum::<f32>() > 0.0);
+        }
+    }
 }
 
 // ---------- сетевой обмен: текстовый снимок состояния и команды ----------
@@ -587,6 +918,9 @@ impl Game {
                 self.t_out.to_string(),
                 self.t_in.to_string(),
                 self.last_dead.to_string(),
+                self.exp_t.to_string(),
+                self.exp_dur.to_string(),
+                self.last_raid.to_string(),
             ]
             .to_vec(),
         );
@@ -597,6 +931,7 @@ impl Game {
                 .chain(self.count.iter().map(|v| v.to_string()))
                 .chain(self.work.iter().map(|v| v.to_string()))
                 .chain(self.up.iter().map(|v| (*v as u8).to_string()))
+                .chain(self.lvl.iter().map(|v| v.to_string()))
                 .collect(),
         );
         let misc = join(
@@ -610,6 +945,10 @@ impl Game {
                 self.starving as u64,
                 self.lit as u64,
                 code,
+                self.known,
+                (self.exp_loc + 1) as u64,
+                self.arms as u64,
+                self.walls as u64,
             ]
             .iter()
             .map(|v| v.to_string())
@@ -628,7 +967,7 @@ impl Game {
         let nums: Vec<f64> = parts[0].split(' ').filter_map(|v| v.parse().ok()).collect();
         let arrs: Vec<f64> = parts[1].split(' ').filter_map(|v| v.parse().ok()).collect();
         let misc: Vec<u64> = parts[2].split(' ').filter_map(|v| v.parse().ok()).collect();
-        if nums.len() != 10 || arrs.len() != 4 + 6 + 6 + 3 || misc.len() != 9 {
+        if nums.len() != 13 || arrs.len() != 4 + 6 + 6 + 3 + 6 || misc.len() != 13 {
             return false;
         }
         self.ticks = nums[0] as u64;
@@ -641,6 +980,9 @@ impl Game {
         self.t_out = nums[7];
         self.t_in = nums[8];
         self.last_dead = nums[9];
+        self.exp_t = nums[10];
+        self.exp_dur = nums[11];
+        self.last_raid = nums[12];
         for i in 0..4 {
             self.res[i] = arrs[i];
         }
@@ -650,6 +992,9 @@ impl Game {
         }
         for i in 0..3 {
             self.up[i] = arrs[16 + i] > 0.5;
+        }
+        for i in 0..6 {
+            self.lvl[i] = (arrs[19 + i] as u32).clamp(1, MAX_LVL);
         }
         self.chapel = misc[0] as u32;
         self.heat = (misc[1] as usize).min(3);
@@ -664,6 +1009,10 @@ impl Game {
             2 => State::Lost(parts[3].to_string()),
             _ => State::Play,
         };
+        self.known = misc[9];
+        self.exp_loc = misc[10] as i32 - 1;
+        self.arms = misc[11] as u32;
+        self.walls = misc[12] as u32;
         self.log = parts[4].split('\u{1}').filter(|l| !l.is_empty()).map(|l| l.to_string()).collect();
         true
     }
@@ -677,6 +1026,9 @@ impl Cmd {
             Cmd::Chapel => "K".into(),
             Cmd::Heat(l) => format!("H {l}"),
             Cmd::Ignite => "G".into(),
+            Cmd::Explore(i) => format!("E {i}"),
+            Cmd::LevelUp(b) => format!("L {b}"),
+            Cmd::Wall => "W".into(),
             Cmd::Upgrade(i) => format!("U {i}"),
             Cmd::Insulate => "I".into(),
             Cmd::Overtime => "O".into(),
@@ -694,6 +1046,9 @@ impl Cmd {
             "K" => Cmd::Chapel,
             "H" => Cmd::Heat(n()? as usize),
             "G" => Cmd::Ignite,
+            "E" => Cmd::Explore(n()? as i32),
+            "L" => Cmd::LevelUp(n()? as usize),
+            "W" => Cmd::Wall,
             "U" => Cmd::Upgrade(n()? as usize),
             "I" => Cmd::Insulate,
             "O" => Cmd::Overtime,
@@ -739,7 +1094,7 @@ mod net_tests {
     }
     #[test]
     fn cmd_roundtrip() {
-        for c in [Cmd::Assign(2, -5), Cmd::Build(3), Cmd::Chapel, Cmd::Heat(2), Cmd::Ignite, Cmd::Upgrade(1), Cmd::Insulate, Cmd::Overtime, Cmd::Soup, Cmd::Auto] {
+        for c in [Cmd::Assign(2, -5), Cmd::Build(3), Cmd::Chapel, Cmd::Heat(2), Cmd::Ignite, Cmd::Explore(-1), Cmd::Explore(7), Cmd::LevelUp(2), Cmd::Wall, Cmd::Upgrade(1), Cmd::Insulate, Cmd::Overtime, Cmd::Soup, Cmd::Auto] {
             let d = Cmd::decode(&c.encode()).unwrap();
             assert_eq!(c.encode(), d.encode());
         }

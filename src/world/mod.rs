@@ -1,4 +1,5 @@
 //! Визуальный слой 3D: мир, лес, город, огонь, жители и погода.
+pub mod border;
 pub mod fauna;
 pub mod chores;
 pub mod fire;
@@ -511,6 +512,7 @@ pub fn setup(
     nodes::spawn_ores(&mut commands, &mut meshes, &art, &mut blocks, &mut rng, &mut world_nodes);
     fauna::spawn_fauna(&mut commands, &mut meshes, &art, &mut rng);
     insects::spawn_insects(&mut commands, &mut meshes, &art, &mut rng);
+    border::spawn_border(&mut commands, &mut meshes, &mut materials, &art, &mut rng);
     commands.insert_resource(blocks);
     commands.insert_resource(world_nodes);
     commands.init_resource::<chores::Sel>();

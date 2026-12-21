@@ -210,7 +210,10 @@ pub fn ui_system(
             if cine.playing {
                 cine_overlay(&ctx, &cine);
             }
-            hud.over_ui = ctx.is_pointer_over_egui();
+            if hud.show_map {
+                map_panel(&ctx, &s.game, &mut cmds, &mut hud);
+            }
+            hud.over_ui = ctx.is_pointer_over_egui() || hud.show_map;
         }
     }
     for c in cmds {
@@ -392,6 +395,153 @@ fn gathering(ctx: &egui::Context, asm: &world::Assembly) {
         } else {
             ui.label(small("народ собирается на площадь"));
         }
+    });
+}
+
+// ---------- разведка и карта ----------
+/// Карточка разведки: отправить разведку и открыть карту.
+fn scout_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) {
+    card(ctx, "scout", Align2::RIGHT_BOTTOM, [-10.0, -14.0], |ui| {
+        ui.set_width(214.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Разведка").strong().color(ACCENT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Карта · M").clicked() {
+                    hud.show_map = true;
+                }
+            });
+        });
+        if g.exploring() {
+            let p = (1.0 - g.exp_t / g.exp_dur.max(0.01)) as f32;
+            ui.add(egui::ProgressBar::new(p.clamp(0.0, 1.0)).fill(Color32::from_rgb(130, 176, 228)).desired_height(8.0));
+            let what = if g.exp_loc < 0 {
+                "ищут новые места".to_string()
+            } else {
+                format!("идут в «{}»", sim::LOCS[(g.exp_loc as usize).min(sim::LOC_COUNT - 1)].name)
+            };
+            ui.label(small(format!("Отряд в пути: {what}, ещё {:.0} ч", g.exp_t.ceil())));
+        } else {
+            ui.label(small(format!("Открыто мест: {} из {}", g.known_count(), sim::LOC_COUNT)));
+            let can = g.res[2] >= sim::EXPLORE_FOOD && (g.known_count() as usize) < sim::LOC_COUNT;
+            if ui.add_enabled(can, egui::Button::new(format!("Разведать неизвестное · {:.0} еды", sim::EXPLORE_FOOD))).clicked() {
+                cmds.push(Cmd::Explore(-1));
+            }
+        }
+        if g.arms > 0 {
+            ui.label(small(format!("Оружие мастерской: {}", g.arms)));
+        }
+    });
+}
+
+/// Глобальная карта земель: город в центре, открытые места цветом, остальное серым со знаком вопроса.
+fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) {
+    let size = egui::vec2(700.0, 560.0);
+    egui::Area::new(egui::Id::new("map")).order(egui::Order::Foreground).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        frame().inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Карта земель").size(19.0).strong().color(ACCENT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Закрыть · Esc").clicked() {
+                        hud.show_map = false;
+                    }
+                });
+            });
+            let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+            let p = ui.painter_at(rect);
+            let c = rect.center();
+            let radius = (size.y * 0.5 - 8.0).min(size.x * 0.5 - 8.0);
+            p.rect_filled(rect, 12.0, Color32::from_rgb(10, 16, 28));
+            let rk = |d: f32| 26.0 + (d / 9.0) * (radius - 40.0);
+            let at = |angle: f32, r: f32| c + egui::vec2(angle.cos(), -angle.sin()) * r;
+            for k in 1..=4 {
+                p.circle_stroke(c, rk(k as f32 * 9.0 / 4.0), egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 150, 190, 34)));
+            }
+            // сектора, где разведчиков ещё не было, — серые, со знаком вопроса
+            let sectors = 12usize;
+            let full = std::f32::consts::TAU;
+            for s in 0..sectors {
+                let a0 = full * s as f32 / sectors as f32;
+                let a1 = full * (s + 1) as f32 / sectors as f32;
+                let touched = (0..sim::LOC_COUNT).any(|i| {
+                    let a = sim::LOCS[i].angle.rem_euclid(full);
+                    g.loc_known(i) && a >= a0 && a < a1
+                });
+                if touched {
+                    continue;
+                }
+                let mut pts: Vec<egui::Pos2> = vec![c];
+                for j in 0..=12 {
+                    pts.push(at(a0 + (a1 - a0) * j as f32 / 12.0, radius));
+                }
+                p.add(egui::Shape::convex_polygon(pts, Color32::from_rgba_unmultiplied(132, 138, 152, 24), egui::Stroke::NONE));
+                let q = at((a0 + a1) * 0.5, radius * 0.66);
+                p.text(q, Align2::CENTER_CENTER, "?", egui::FontId::proportional(40.0), Color32::from_rgba_unmultiplied(150, 158, 176, 54));
+            }
+            // город
+            p.circle_filled(c, 6.0, Color32::from_rgb(255, 190, 110));
+            p.circle_stroke(c, 10.0, egui::Stroke::new(1.5, Color32::from_rgba_unmultiplied(255, 190, 110, 150)));
+            p.text(c + egui::vec2(14.0, 0.0), Align2::LEFT_CENTER, "Город", egui::FontId::proportional(12.0), Color32::from_rgb(255, 214, 150));
+            // места
+            let mpos = resp.hover_pos();
+            let mut hover: Option<usize> = None;
+            for i in 0..sim::LOC_COUNT {
+                let l = &sim::LOCS[i];
+                let pos = at(l.angle, rk(l.dist));
+                if let Some(m) = mpos {
+                    if m.distance(pos) < 13.0 {
+                        hover = Some(i);
+                    }
+                }
+                if g.loc_known(i) {
+                    let col = match l.kind {
+                        0 => Color32::from_rgb(130, 186, 236),
+                        1 => Color32::from_rgb(190, 194, 208),
+                        2 => Color32::from_rgb(110, 210, 200),
+                        3 => Color32::from_rgb(206, 162, 112),
+                        4 => Color32::from_rgb(130, 196, 130),
+                        5 => Color32::from_rgb(176, 146, 116),
+                        _ => Color32::from_rgb(228, 122, 98),
+                    };
+                    p.circle_filled(pos, 6.0, col);
+                    p.circle_stroke(pos, 6.0, egui::Stroke::new(1.2, Color32::from_rgb(8, 12, 20)));
+                    if l.danger > 0 {
+                        p.circle_filled(pos + egui::vec2(7.0, -6.0), 2.6, Color32::from_rgb(244, 128, 120));
+                    }
+                    p.text(pos + egui::vec2(0.0, 10.0), Align2::CENTER_TOP, l.name, egui::FontId::proportional(10.5), Color32::from_rgb(196, 208, 226));
+                } else {
+                    p.circle_filled(pos, 9.0, Color32::from_rgb(72, 78, 92));
+                    p.circle_stroke(pos, 9.0, egui::Stroke::new(1.0, Color32::from_rgb(108, 114, 130)));
+                    p.text(pos, Align2::CENTER_CENTER, "?", egui::FontId::proportional(12.0), Color32::from_rgb(210, 216, 228));
+                }
+            }
+            let msg = match hover {
+                Some(i) if g.loc_known(i) => {
+                    let l = &sim::LOCS[i];
+                    format!(
+                        "{} «{}» · {} · {:.1} км · добыча: уголь {:.0}, дерево {:.0}, еда {:.0}, сталь {:.0}. Клик — отправить отряд.",
+                        sim::LOC_KINDS[l.kind as usize], l.name, sim::DANGER[l.danger as usize], l.dist, l.loot[0], l.loot[1], l.loot[2], l.loot[3]
+                    )
+                }
+                Some(_) => "Здесь ещё не ступала нога разведчика — отправьте разведку за кромку леса.".to_string(),
+                None if g.exploring() => "Отряд в пути…".to_string(),
+                None => "Клик по открытому месту — экспедиция. Неизвестные места серые, со знаком вопроса.".to_string(),
+            };
+            ui.label(small(msg));
+            if resp.clicked() {
+                if let Some(cur) = resp.interact_pointer_pos() {
+                    let near = (0..sim::LOC_COUNT)
+                        .map(|i| (i, at(sim::LOCS[i].angle, rk(sim::LOCS[i].dist)).distance(cur)))
+                        .filter(|(_, d)| *d < 14.0)
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(i, _)| i);
+                    if let Some(i) = near {
+                        if g.loc_known(i) && !g.exploring() {
+                            cmds.push(Cmd::Explore(i as i32));
+                        }
+                    }
+                }
+            }
+        });
     });
 }
 
@@ -641,6 +791,9 @@ fn play(
             }
         });
     });
+
+    // --- разведка и карта (правый нижний угол) ---
+    scout_card(ctx, g, cmds, hud);
 
     // --- короткое сообщение о событии ---
     let now = ctx.input(|i| i.time);
