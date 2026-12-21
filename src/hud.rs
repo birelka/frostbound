@@ -108,11 +108,36 @@ fn worker(
     let trees = nodes.nearest_tree(here, 320.0).is_some();
     let ores = nodes.nearest_ore(here, 320.0).is_some();
     card(ctx, "worker", Align2::LEFT_TOP, [10.0, 268.0], |ui| {
+        ui.set_max_width(260.0);
         ui.label(
             RichText::new(format!("{} · {}", AGES[c.age.min(5)], busy))
                 .size(14.5)
                 .color(ACCENT),
         );
+        ui.horizontal(|ui| {
+            ui.label(small("Специальность:"));
+            let spec = if c.spec == world::folk::NO_SPEC { "ещё не выбрал" } else { world::folk::SPECS[(c.spec as usize).min(5)] };
+            ui.label(RichText::new(spec).strong().size(13.5));
+        });
+        if c.spec != world::folk::NO_SPEC {
+            ui.horizontal(|ui| {
+                ui.label(small("Мастерство"));
+                ui.add(
+                    egui::ProgressBar::new(c.skill.clamp(0.0, 1.0))
+                        .fill(Color32::from_rgb(216, 130, 60))
+                        .desired_height(8.0)
+                        .desired_width(120.0),
+                );
+                ui.label(small(format!("{:.0}%", c.skill * 100.0)));
+            });
+        }
+        let hp = if c.sick { 0.35 } else if c.age >= 5 { 0.75 } else { 1.0 };
+        ui.horizontal(|ui| {
+            ui.label(small("Здоровье"));
+            let col = if hp < 0.5 { Color32::from_rgb(200, 84, 72) } else { Color32::from_rgb(86, 178, 106) };
+            ui.add(egui::ProgressBar::new(hp).fill(col).desired_height(8.0).desired_width(120.0));
+            ui.label(small(if c.sick { "болен" } else { "здоров" }));
+        });
         ui.horizontal(|ui| {
             for (k, t, ok) in [
                 (0u8, "Рубить", trees),
@@ -130,7 +155,7 @@ fn worker(
                 world::chores::release(ec, e);
             }
         });
-        ui.label(small("Клик по жителю — выбрать. Клавиши X, C, V, B — то же самое."));
+        ui.label(small("Специальность житель выбирает сам. Клик по жителю — выбрать, X/C/V/B — приказ."));
     });
 }
 

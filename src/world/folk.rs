@@ -137,6 +137,25 @@ fn spec_h(i: usize) -> f32 {
     FITS[SPEC.get(i).map_or(4, |s| s.age as usize).min(5)].h
 }
 
+/// Специальности, которые жители выбирают себе сами: игрок их не назначает.
+pub const SPECS: [&str; 6] = ["Шахтёр", "Лесоруб", "Охотник", "Лекарь", "Разведчик", "Оборонщик"];
+pub const NO_SPEC: u8 = 255;
+
+/// Житель выбирает специальность сам — по характеру (id), возрасту и обличью.
+/// Дети ещё не определились, пожилые чаще идут в лекари.
+fn pick_spec(id: usize, age: usize, look: usize) -> u8 {
+    if age < 3 {
+        return NO_SPEC;
+    }
+    let mut h = (id as u32).wrapping_mul(2_654_435_761) ^ (look as u32).wrapping_mul(40_503);
+    h ^= h >> 15;
+    let mut s = (h % SPECS.len() as u32) as u8;
+    if age >= 5 && (h >> 8) % 3 == 0 {
+        s = 3;
+    }
+    s
+}
+
 #[derive(Component)]
 pub struct Citizen {
     pub id: usize,
@@ -159,6 +178,10 @@ pub struct Citizen {
     pub vote: Option<Entity>,
     /// Болен ли сейчас: выставляет `citizens`, читают соседние системы.
     pub sick: bool,
+    /// Выбранная самим жителем специальность (индекс в SPECS или NO_SPEC).
+    pub spec: u8,
+    /// Мастерство в своей специальности, 0..1: растёт со временем.
+    pub skill: f32,
 }
 #[derive(Component)]
 pub struct Leg;
@@ -659,6 +682,8 @@ pub fn spawn_citizen(commands: &mut Commands, art: &Art, rng: &mut Rng, id: usiz
         retry: 4.0,
         vote: None,
         sick: false,
+        spec: pick_spec(id, sp.age as usize, look),
+        skill: 0.12 + rng.f() * 0.22,
     });
     root
 }
@@ -823,6 +848,9 @@ pub fn citizens(
         let f = FITS[c_.age.min(5)];
         let sick = idx < sick_n && c_.age >= 2;
         c_.sick = sick;
+        if c_.spec != NO_SPEC && !sick {
+            c_.skill = (c_.skill + dt * 0.0035).min(1.0);
+        }
         let working = !sick && idx < sick_n + work_n && !work_sites.is_empty();
         let role = if sick { 1 } else if working { 2 } else { 0 };
         let pos = Vec2::new(tr.translation.x, tr.translation.z);
