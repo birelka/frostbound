@@ -1,0 +1,72 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Симуляция без графики: 60 игровых дней считаются за доли секунды.
+  sim-tests:
+    name: Тесты симуляции
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --no-default-features --release
+
+  # Полная сборка с графикой: линковка Bevy в релизе требует памяти, на раннере её хватает.
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - run: cp target/release/frostbound.exe frostbound-windows-x86_64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frostbound-windows
+          path: frostbound-windows-x86_64.exe
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev libasound2-dev
+      - run: cargo build --release
+      - run: cp target/release/frostbound frostbound-linux-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frostbound-linux
+          path: frostbound-linux-x86_64
+
+  # Только на теге вида v0.1.0: собираем Releases с готовыми бинарниками.
+  release:
+    name: Опубликовать сборку
+    needs: [windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
