@@ -347,6 +347,16 @@ pub struct BuildingRoot(pub usize);
 pub struct LampLight;
 #[derive(Component)]
 pub struct PeerMark;
+/// Окно здания: горит, когда внутри кто-то есть.
+#[derive(Component)]
+pub struct WindowPane(pub usize, pub usize);
+/// Части интерьера: 0 — мебель, 1 — очаг печи, 2 — жилец (n), 3 — свет изнутри.
+#[derive(Component)]
+pub struct HouseBit {
+    pub plot: usize,
+    pub kind: u8,
+    pub n: usize,
+}
 
 pub fn spawn_plots(commands: &mut Commands, art: &Art) {
     let disc = art.m.disc.clone();
@@ -419,14 +429,75 @@ pub fn spawn_building(commands: &mut Commands, art: &Art, kind: Kind, i: usize) 
         ))
         .id();
     commands.entity(root).with_children(|par| {
+        let mut wn = 0;
         for (pos, size, mat) in glow_boxes(kind) {
-            par.spawn((
+            let mut e = par.spawn((
                 Mesh3d(art.m.box_m.clone()),
-                MeshMaterial3d(if mat == 1 { art.glass.clone() } else { art.window.clone() }),
+                MeshMaterial3d(if mat == 1 { art.glass.clone() } else { art.window_off.clone() }),
                 Transform::from_translation(pos).with_scale(size),
                 bevy::light::NotShadowCaster,
             ));
+            if mat == 0 {
+                e.insert(WindowPane(i, wn));
+                wn += 1;
+            }
         }
+        // интерьер: мебель, очаг, жильцы и свет изнутри (показываются в «разрезе»)
+        par.spawn((
+            Mesh3d(art.m.interior[idx].clone()),
+            MeshMaterial3d(art.solid.clone()),
+            Transform::IDENTITY,
+            Visibility::Hidden,
+            bevy::light::NotShadowCaster,
+            HouseBit { plot: i, kind: 0, n: 0 },
+        ));
+        if let Some((hp, hs)) = super::interior::hearth(kind) {
+            par.spawn((
+                Mesh3d(art.m.box_m.clone()),
+                MeshMaterial3d(art.window.clone()),
+                Transform::from_translation(hp).with_scale(hs),
+                Visibility::Hidden,
+                bevy::light::NotShadowCaster,
+                HouseBit { plot: i, kind: 1, n: 0 },
+            ));
+        }
+        for (n, (sp, yaw)) in super::interior::seats(kind).into_iter().enumerate() {
+            let (look, leg, h) = super::folk::resident_look(n + i);
+            par.spawn((
+                Transform::from_translation(sp).with_rotation(Quat::from_rotation_y(yaw)).with_scale(Vec3::splat(0.92)),
+                Visibility::Hidden,
+                HouseBit { plot: i, kind: 2, n },
+            ))
+            .with_children(|r| {
+                r.spawn((
+                    Mesh3d(art.m.person.get(look).cloned().unwrap_or_else(|| art.m.leg.clone())),
+                    MeshMaterial3d(art.solid.clone()),
+                    Transform::IDENTITY,
+                    bevy::light::NotShadowCaster,
+                ));
+                for sx in [-1.0f32, 1.0] {
+                    r.spawn((
+                        Mesh3d(art.m.person.get(leg).cloned().unwrap_or_else(|| art.m.leg.clone())),
+                        MeshMaterial3d(art.solid.clone()),
+                        Transform::from_xyz(sx * 0.14 * h, 0.72 * h, 0.0).with_scale(Vec3::splat(0.98 * h)),
+                        bevy::light::NotShadowCaster,
+                    ));
+                }
+            });
+        }
+        par.spawn((
+            PointLight {
+                color: c(255, 170, 88),
+                intensity: 0.0,
+                range: 9.0,
+                radius: 0.4,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_xyz(0.0, 1.8, 0.0),
+            Visibility::Hidden,
+            HouseBit { plot: i, kind: 3, n: 0 },
+        ));
         let lp = lamp_pos(kind);
         par.spawn((
             Mesh3d(art.m.box_m.clone()),
@@ -476,6 +547,7 @@ pub fn update_plots(
     plots: Res<Plots>,
     time: Res<Time>,
     art: Res<Art>,
+    layer: Res<super::layer::SnowLayer>,
     mut q: Query<
         (&PlotVis, &mut MeshMaterial3d<StandardMaterial>, &mut Transform, &mut Visibility),
         Without<Ghost>,
@@ -507,6 +579,9 @@ pub fn update_plots(
         }
         let s = if hover && free { PLOT_R * 1.08 } else { PLOT_R };
         tr.scale = Vec3::splat(s);
+        // участок лежит поверх снега, а не тонет в нём
+        let pp = plot_pos(i);
+        tr.translation.y = layer.h_at(pp.x, pp.y) + if pv.1 { 0.08 } else { 0.06 };
         *vis = if pv.1 || idx == P_HOVER { Visibility::Visible } else { Visibility::Hidden };
     }
     for (mut mesh, mut mat, mut tr, mut vis) in &mut ghost {
@@ -631,5 +706,86 @@ pub fn update_peer(net: Res<crate::net::Net>, hud: Res<Hud>, mut q: Query<(&mut 
             }
             _ => *vis = Visibility::Hidden,
         }
+    }
+}
+
+
+/// Сколько людей сейчас в здании (виден в разрезе, определяет свет в окнах).
+pub fn residents(g: &frostbound::sim::Game, kind: Kind) -> usize {
+    match kind {
+        Kind::B(b) => {
+            let avg = g.work[b] as f32 / g.count[b].max(1) as f32;
+            (avg.round() as usize).min(4)
+        }
+        Kind::Chapel => {
+            let h = g.hour % 24.0;
+            let (storm, _) = g.storm_info();
+            if storm || (18.0..22.0).contains(&h) {
+                3
+            } else if (7.0..9.0).contains(&h) {
+                1
+            } else {
+                0
+            }
+        }
+    }
+}
+
+/// Жизнь домов: окна горят у обитаемых зданий, при наведении виден интерьер с жильцами и печью.
+pub fn house_life(
+    s: Res<Sess>,
+    hud: Res<Hud>,
+    art: Res<Art>,
+    time: Res<Time>,
+    plots: Res<Plots>,
+    mut roots: Query<(&BuildingRoot, &mut MeshMaterial3d<StandardMaterial>), Without<WindowPane>>,
+    mut panes: Query<(&WindowPane, &mut MeshMaterial3d<StandardMaterial>), Without<BuildingRoot>>,
+    mut bits: Query<(&HouseBit, &mut Visibility)>,
+    mut lights: Query<(&HouseBit, &mut PointLight)>,
+) {
+    let g = &s.game;
+    let play = hud.screen == Screen::Play;
+    let ramp = frostbound::sim::storm_ramp(g.hour / 24.0) as f32;
+    let dark = (1.0 - super::nature::daylight(g.hour) * (1.0 - ramp * 0.6)).clamp(0.0, 1.0);
+    let t = time.elapsed_secs();
+    let inside = |i: usize| -> Option<(Kind, usize)> {
+        let k = plots.slots.get(i).copied().flatten()?;
+        Some((k, residents(g, k)))
+    };
+    for (root, mut mat) in &mut roots {
+        let xray = play && hud.hover == Some(root.0) && hud.dist < 95.0 && plots.slots[root.0].is_some_and(|k| k != Kind::B(3));
+        let want = if xray { &art.shell_xray } else { &art.solid };
+        if mat.0 != *want {
+            mat.0 = want.clone();
+        }
+    }
+    for (pane, mut mat) in &mut panes {
+        let lit = inside(pane.0).is_some_and(|(_, n)| pane.1 < n);
+        let want = if lit { &art.window } else { &art.window_off };
+        if mat.0 != *want {
+            mat.0 = want.clone();
+        }
+    }
+    for (bit, mut vis) in &mut bits {
+        let Some((kind, n)) = inside(bit.plot) else {
+            *vis = Visibility::Hidden;
+            continue;
+        };
+        let xray = play && hud.hover == Some(bit.plot) && hud.dist < 95.0;
+        let on = match bit.kind {
+            0 => xray || kind == Kind::B(3),
+            1 => xray && n > 0,
+            2 => xray && bit.n < n,
+            _ => n > 0 && dark > 0.05,
+        };
+        let want = if on { Visibility::Inherited } else { Visibility::Hidden };
+        if *vis != want {
+            *vis = want;
+        }
+    }
+    for (bit, mut l) in &mut lights {
+        let n = inside(bit.plot).map_or(0, |(_, n)| n);
+        let flick = 0.93 + 0.07 * (t * 6.0 + bit.plot as f32 * 1.7).sin();
+        l.intensity = 22_000.0 * dark * dark * (0.55 + 0.15 * n.min(3) as f32) * flick;
     }
 }

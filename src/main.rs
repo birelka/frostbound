@@ -168,6 +168,14 @@ fn main() {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
+    // FB_DAY=30.75 — промотать партию ботом до дня 30, 18:00 (для кадров глубокого снега и ночи)
+    let mut game = Game::new();
+    if let Some(day) = std::env::var("FB_DAY").ok().and_then(|v| v.parse::<f64>().ok()) {
+        while game.state == sim::State::Play && game.hour < day * 24.0 {
+            sim::bot_step(&mut game);
+            game.tick();
+        }
+    }
     let exit_at = std::env::var("FB_EXIT_AT").ok().and_then(|v| v.parse::<f32>().ok());
 
     App::new()
@@ -181,7 +189,7 @@ fn main() {
         }))
         .add_plugins(EguiPlugin::default())
         .insert_resource(ClearColor(Color::srgb(0.05, 0.07, 0.10)))
-        .insert_resource(Sess { game: Game::new(), speed: if autoplay { 4 } else { 1 }, acc: 0.0 })
+        .insert_resource(Sess { game, speed: if autoplay { 4 } else { 1 }, acc: 0.0 })
         .insert_resource(Hud::new(autoplay))
         .insert_resource(net::Net::new())
         .insert_resource(Plots::new())
@@ -223,6 +231,10 @@ fn main() {
                 world::obstacles.after(world::reconcile),
                 world::chores::jobs.after(world::citizens),
                 world::chores::move_marker.after(world::chores::jobs),
+                world::house_life,
+                world::snow_layer.before(world::citizens),
+                world::footprints.after(world::citizens),
+                world::cleaners.after(world::chores::jobs),
             ),
         )
         .add_systems(EguiPrimaryContextPass, hud::ui_system)

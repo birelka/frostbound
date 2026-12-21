@@ -38,6 +38,22 @@ pub fn terrain_h(x: f32, z: f32) -> f32 {
 }
 
 
+/// Цвет земли в точке без учёта склона: нужен слою снега, чтобы по краю он сливался с землёй.
+pub fn ground_tint(x: f32, z: f32) -> Color {
+    let r = ops::hypot(x, z);
+    let grain = fbm(x * 0.06 + 4.0, z * 0.06 + 1.0);
+    let base = mix3(SNOW_LO, SNOW_HI, grain * 0.85 + 0.15);
+    let town = 1.0 - sstep((r - 26.0) / 24.0);
+    let mut road = 0.0f32;
+    for k in 0..4 {
+        let d = (r - RADII[k]) / 2.4;
+        road = road.max((-d * d).exp());
+    }
+    let radial = ((ops::atan2(z, x) * 5.0).sin().abs() - 0.86).max(0.0) / 0.14;
+    let pack = (town * 0.3 + road * 0.45 + radial * town * 0.3).clamp(0.0, 0.8);
+    base.mix(&mix3(PACKED, SNOW_LO, 0.25), pack)
+}
+
 pub fn ground_mesh() -> Mesh {
     let segs = 156u32;
     let half = GROUND_SIZE / 2.0;

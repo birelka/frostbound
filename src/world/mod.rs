@@ -4,6 +4,8 @@ pub mod chores;
 pub mod fire;
 pub mod folk;
 pub mod geom;
+pub mod interior;
+pub mod layer;
 pub mod nature;
 pub mod nodes;
 pub mod town;
@@ -12,7 +14,8 @@ pub use fauna::animals;
 pub use fire::{emit, particles, update_fire};
 pub use folk::{Assembly, assemblies, citizens};
 pub use nature::{billboards, sky_light, snow, window_lights};
-pub use town::{obstacles, reconcile, sync_buildings, update_alerts, update_peer, update_pips, update_plots, update_tents};
+pub use layer::{cleaners, footprints, snow_layer};
+pub use town::{house_life, obstacles, reconcile, sync_buildings, update_alerts, update_peer, update_pips, update_plots, update_tents};
 
 use crate::Rng;
 use bevy::prelude::*;
@@ -258,6 +261,8 @@ pub struct Meshes {
     pub frost: Handle<Mesh>,
     pub leg: Handle<Mesh>,
     pub building: Vec<Handle<Mesh>>,
+    pub interior: Vec<Handle<Mesh>>,
+    pub shovel: Handle<Mesh>,
     pub tent: Handle<Mesh>,
     pub person: Vec<Handle<Mesh>>,
 }
@@ -269,6 +274,10 @@ pub struct Art {
     pub flake: Handle<StandardMaterial>,
     pub glass: Handle<StandardMaterial>,
     pub window: Handle<StandardMaterial>,
+    pub window_off: Handle<StandardMaterial>,
+    pub shell_xray: Handle<StandardMaterial>,
+    pub layer: Handle<StandardMaterial>,
+    pub print: Handle<StandardMaterial>,
     pub alert: Handle<StandardMaterial>,
     pub ember: Handle<StandardMaterial>,
     pub flame: Handle<StandardMaterial>,
@@ -329,6 +338,13 @@ pub fn setup(
         building_raw.push(building_mesh(Kind::B(b), &box_raw, &cone_raw, &cyl_raw, &ico_raw));
     }
     building_raw.push(building_mesh(Kind::Chapel, &box_raw, &cone_raw, &cyl_raw, &ico_raw));
+    let interior_raw: Vec<Mesh> = (0..7)
+        .map(|k| {
+            let kind = if k == 6 { Kind::Chapel } else { Kind::B(k) };
+            interior::interior_mesh(kind, &box_raw, &cyl_raw, &ico_raw)
+        })
+        .collect();
+    let shovel_raw = layer::shovel_mesh(&box_raw);
     let tent_raw = tent_mesh(&box_raw, &cone_raw);
     let person_raw = folk::person_mesh_list(&box_raw, &sphere_raw, &frost_raw, &cyl_raw);
 
@@ -344,6 +360,8 @@ pub fn setup(
     let leg = meshes.add(leg_raw);
     let building: Vec<Handle<Mesh>> = building_raw.into_iter().map(|m| meshes.add(m)).collect();
     let tent = meshes.add(tent_raw);
+    let interior: Vec<Handle<Mesh>> = interior_raw.into_iter().map(|m| meshes.add(m)).collect();
+    let shovel = meshes.add(shovel_raw);
     let person: Vec<Handle<Mesh>> = person_raw.into_iter().map(|m| meshes.add(m)).collect();
 
     let solid = materials.add(StandardMaterial {
@@ -376,6 +394,22 @@ pub fn setup(
         emissive: LinearRgba::rgb(1.9, 1.1, 0.4),
         ..default()
     });
+    let window_off = materials.add(StandardMaterial {
+        base_color: c(34, 38, 48),
+        emissive: LinearRgba::rgb(0.02, 0.03, 0.05),
+        perceptual_roughness: 0.3,
+        ..default()
+    });
+    // оболочка дома в режиме «разреза»: почти прозрачная, чтобы был виден интерьер
+    let shell_xray = materials.add(StandardMaterial {
+        base_color: ca(255, 255, 255, 0.17),
+        perceptual_roughness: 0.85,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        double_sided: true,
+        ..default()
+    });
+    let print = unlit_blend(&mut materials, ca(52, 66, 96, 0.42), LinearRgba::BLACK, false, None);
     let alert = materials.add(StandardMaterial {
         base_color: c(58, 16, 14),
         emissive: LinearRgba::rgb(1.4, 0.22, 0.15),
@@ -408,8 +442,16 @@ pub fn setup(
     let snow_tex = images.add(snow_texture());
     let ground_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
-        base_color_texture: Some(snow_tex),
+        base_color_texture: Some(snow_tex.clone()),
         perceptual_roughness: 0.66,
+        metallic: 0.0,
+        reflectance: 0.5,
+        ..default()
+    });
+    let layer_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: Some(snow_tex.clone()),
+        perceptual_roughness: 0.62,
         metallic: 0.0,
         reflectance: 0.5,
         ..default()
@@ -426,6 +468,10 @@ pub fn setup(
         flake,
         glass,
         window,
+        window_off,
+        shell_xray,
+        layer: layer_mat,
+        print,
         alert,
         ember,
         flame: flame_m,
@@ -451,6 +497,8 @@ pub fn setup(
             frost,
             leg,
             building,
+            interior,
+            shovel,
             tent,
             person,
         },
@@ -468,6 +516,8 @@ pub fn setup(
     commands.insert_resource(world_nodes);
     commands.init_resource::<chores::Sel>();
     commands.init_resource::<Assembly>();
+    let snow_layer = layer::SnowLayer::new(&mut commands, &mut meshes, &art);
+    commands.insert_resource(snow_layer);
     chores::spawn_marker(&mut commands, &art);
     spawn_plots(&mut commands, &art);
     spawn_tents(&mut commands, &art);

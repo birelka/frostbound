@@ -128,6 +128,10 @@ pub fn look_for(id: usize) -> usize {
 fn rgb(a: [u8; 3]) -> Color {
     c(a[0], a[1], a[2])
 }
+/// Образ жильца внутри дома: (индекс тела, индекс ноги, рост). Взрослые разной одежды.
+pub fn resident_look(n: usize) -> (usize, usize, f32) {
+    (AGE_BASE[4] + (n * 2) % AGE_N[4], LEG_BASE + n % N_LEG, FITS[4].h)
+}
 /// Рост меши: нужен, чтобы подогнать под возраст при подмене на больного.
 fn spec_h(i: usize) -> f32 {
     FITS[SPEC.get(i).map_or(4, |s| s.age as usize).min(5)].h
@@ -153,6 +157,8 @@ pub struct Citizen {
     pub word: f32,
     pub retry: f32,
     pub vote: Option<Entity>,
+    /// Болен ли сейчас: выставляет `citizens`, читают соседние системы.
+    pub sick: bool,
 }
 #[derive(Component)]
 pub struct Leg;
@@ -652,6 +658,7 @@ pub fn spawn_citizen(commands: &mut Commands, art: &Art, rng: &mut Rng, id: usiz
         word: rng.f(),
         retry: 4.0,
         vote: None,
+        sick: false,
     });
     root
 }
@@ -665,6 +672,7 @@ pub fn citizens(
     plots: Res<Plots>,
     blockers: Res<Blockers>,
     asm: Res<Assembly>,
+    layer: Res<super::layer::SnowLayer>,
     mut rng: ResMut<Rng>,
     mut q: Query<(Entity, &mut Citizen, &mut Transform), Without<Part>>,
     mut parts: Query<(Entity, &mut Transform, &mut Visibility, &mut Mesh3d, &mut Part), With<Part>>,
@@ -814,6 +822,7 @@ pub fn citizens(
     for (idx, (ent, mut c_, mut tr)) in q.iter_mut().enumerate() {
         let f = FITS[c_.age.min(5)];
         let sick = idx < sick_n && c_.age >= 2;
+        c_.sick = sick;
         let working = !sick && idx < sick_n + work_n && !work_sites.is_empty();
         let role = if sick { 1 } else if working { 2 } else { 0 };
         let pos = Vec2::new(tr.translation.x, tr.translation.z);
@@ -917,7 +926,8 @@ pub fn citizens(
             tr.translation.x = np.x;
             tr.translation.z = np.y;
         }
-        tr.translation.y = terrain_h(tr.translation.x, tr.translation.z);
+        // в глубоком снегу ноги проваливаются; на тропинках и расчищенном — нет
+        tr.translation.y = terrain_h(tr.translation.x, tr.translation.z) + 0.55 * layer.h_at(tr.translation.x, tr.translation.z);
 
         let gait = t * 9.0 + c_.phase;
         if dt > 0.0 {
