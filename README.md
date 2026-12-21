@@ -41,7 +41,8 @@
 
 ### Готовый файл
 
-Скачайте `frostbound.exe` из раздела [Releases](../../releases) и запустите двойным кликом —
+Скачайте `frostbound.exe` из раздела
+[Releases](https://github.com/birelka/frostbound/releases) и запустите двойным кликом —
 ничего устанавливать не нужно, игра полностью автономна (Windows x86_64, ~89 МБ).
 
 ### Из исходников
