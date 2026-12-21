@@ -713,6 +713,15 @@ pub fn bot_step(g: &mut Game) {
             g.apply(Cmd::Explore(i as i32));
         }
     }
+    // поднимает уровни построек и ставит укрепления, когда есть запас
+    if g.res[1] > 70.0 && g.res[3] > 40.0 {
+        if let Some(b) = (0..6).find(|&b| g.count[b] > 0 && g.lvl[b] < MAX_LVL) {
+            g.apply(Cmd::LevelUp(b));
+        }
+    }
+    if g.res[1] > 95.0 && g.res[3] > 25.0 {
+        g.apply(Cmd::Wall);
+    }
     g.apply(Cmd::Auto);
 }
 

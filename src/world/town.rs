@@ -341,6 +341,80 @@ pub struct Pip(pub usize, pub usize);
 pub struct Alert(pub usize);
 #[derive(Component)]
 pub struct Tent(pub usize);
+/// Навесное оборудование дома по уровню (2..=10): ящики, бочки, фонари, дымовые трубы.
+/// Стоит по кругу у стен и с каждым уровнем прибавляется по единице.
+pub fn gear_mesh(level: usize, bm: &Mesh, cyl: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let wood = c(132, 92, 58);
+    let wood_d = c(104, 72, 46);
+    let steel = c(150, 160, 178);
+    let amber = c(255, 196, 110);
+    let n = (level - 1).min(8);
+    for j in 0..n {
+        let a = 0.7 + j as f32 * (std::f32::consts::TAU / 8.0) + 0.15;
+        let r = 3.4 + (j % 2) as f32 * 0.45;
+        let (x, z) = (a.cos() * r, a.sin() * r);
+        match j % 4 {
+            0 => {
+                // ящик с крышкой
+                b.sized(bm, Vec3::new(x, 0.35, z), Vec3::new(0.8, 0.7, 0.8), wood);
+                b.sized(bm, Vec3::new(x, 0.74, z), Vec3::new(0.88, 0.08, 0.88), wood_d);
+            }
+            1 => {
+                // бочка-цистерна
+                b.add(cyl, Transform::from_xyz(x, 0.45, z).with_scale(Vec3::new(0.62, 0.9, 0.62)), steel);
+            }
+            2 => {
+                // столб с фонарём
+                b.sized(bm, Vec3::new(x, 1.1, z), Vec3::new(0.16, 2.2, 0.16), wood_d);
+                b.sized(bm, Vec3::new(x, 2.32, z), Vec3::new(0.34, 0.3, 0.34), amber);
+            }
+            _ => {
+                // дымовая труба
+                b.add(cyl, Transform::from_xyz(x, 1.0, z).with_scale(Vec3::new(0.45, 2.0, 0.45)), steel);
+                b.sized(bm, Vec3::new(x, 2.06, z), Vec3::new(0.64, 0.12, 0.64), wood_d);
+            }
+        }
+    }
+    b.build()
+}
+
+/// Навесное оборудование уровня: живёт ребёнком у корня дома.
+#[derive(Component)]
+pub struct Gear;
+
+/// Поднимает вид построек по уровню: дом чуть растёт и обрастает оборудованием.
+/// Пересобирает навесное только когда изменились уровни или число домов.
+pub fn update_levels(
+    mut commands: Commands,
+    art: Res<Art>,
+    s: Res<crate::Sess>,
+    plots: Res<Plots>,
+    mut roots: Query<(Entity, &BuildingRoot, &mut Transform)>,
+    gear_q: Query<Entity, With<Gear>>,
+    mut last: Local<([u32; 6], usize)>,
+) {
+    let g = &s.game;
+    let sig = (g.lvl, roots.iter().count());
+    if sig == *last {
+        return;
+    }
+    *last = sig;
+    for e in &gear_q {
+        commands.entity(e).despawn();
+    }
+    for (root, br, mut tr) in &mut roots {
+        let Some(Kind::B(b)) = plots.slots.get(br.0).copied().flatten() else { continue };
+        let lv = g.lvl[b].clamp(1, 10) as usize;
+        tr.scale = Vec3::splat(1.0 + 0.03 * (lv as f32 - 1.0));
+        if lv >= 2 {
+            commands.entity(root).with_children(|par| {
+                par.spawn((Mesh3d(art.m.gear[lv - 2].clone()), MeshMaterial3d(art.solid.clone()), Transform::IDENTITY, Gear));
+            });
+        }
+    }
+}
+
 #[derive(Component)]
 pub struct BuildingRoot(pub usize);
 #[derive(Component)]

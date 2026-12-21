@@ -93,6 +93,7 @@ fn worker(
     jobs: &Query<&world::chores::Job>,
     ec: &mut Commands,
     rng: &mut Rng,
+    dx: f32,
 ) {
     let Some(e) = sel.0 else { return };
     let Ok((tr, c)) = folks.get(e) else { return };
@@ -107,7 +108,7 @@ fn worker(
     };
     let trees = nodes.nearest_tree(here, 320.0).is_some();
     let ores = nodes.nearest_ore(here, 320.0).is_some();
-    card(ctx, "worker", Align2::LEFT_TOP, [10.0, 268.0], |ui| {
+    card(ctx, "worker", Align2::LEFT_TOP, [dx, 268.0], |ui| {
         ui.set_max_width(260.0);
         ui.label(
             RichText::new(format!("{} · {}", AGES[c.age.min(5)], busy))
@@ -203,7 +204,7 @@ pub fn ui_system(
             let rects = play(&ctx, &s.game, &mut hud, &plots, &mut cmds, &mut speed, &mut selected, &mut action, &net, &mut toast);
             hud.rects = rects;
             if !client {
-                worker(&ctx, &sel, &nodes, &folks, &jobs, &mut ec, &mut rng);
+                worker(&ctx, &sel, &nodes, &folks, &jobs, &mut ec, &mut rng, if hud.show_stats { 262.0 } else { 10.0 });
             }
             gathering(&ctx, &asm);
             tutorial(&ctx, &mut hud, &s.game, selected, &mut speed, &cmds);
@@ -399,6 +400,58 @@ fn gathering(ctx: &egui::Context, asm: &world::Assembly) {
 }
 
 // ---------- разведка и карта ----------
+/// Раздел «База»: уровни и число построек, доходы и расходы, население, оборона.
+fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
+    card(ctx, "stats", Align2::LEFT_TOP, [10.0, 250.0], |ui| {
+        ui.set_width(238.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("База").strong().color(ACCENT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(small(format!("защита {:.0}", g.defense())));
+            });
+        });
+        ui.label(small("Уровни построек"));
+        for b in 0..6 {
+            if g.count[b] == 0 {
+                continue;
+            }
+            let lv = g.lvl[b];
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(SHORT[b]).size(12.5).color(Color32::from_rgb(214, 224, 240)));
+                ui.label(small(format!("×{} · ур. {}", g.count[b], lv)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let cost = g.lvl_cost(b);
+                    let ok = lv < sim::MAX_LVL && afford(g, cost);
+                    let tip = format!("Ур. {}: +10% к выработке · {}", lv + 1, cost_txt(cost));
+                    if ui.add_enabled(ok, egui::Button::new("+").min_size(egui::vec2(22.0, 18.0))).on_hover_text(tip).clicked() {
+                        cmds.push(Cmd::LevelUp(b));
+                    }
+                });
+            });
+        }
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            let nm = ["уголь", "дерево", "еда", "еда", "сталь"];
+            for b in 0..5 {
+                let w = g.work[b] as f64;
+                if w > 0.0 {
+                    ui.label(small(format!("{} +{:.1}/ч", nm[b], w * g.per_worker(b))));
+                }
+            }
+        });
+        ui.label(small(format!("Горит: -{:.1} угля/ч · еда: -{:.1}/ч", g.burn_per_hour(), g.food_per_hour())));
+        ui.separator();
+        ui.label(small(format!("Население {:.0}: больных {:.0}, погибло {:.0}", g.total(), g.sick, g.dead)));
+        let cost = g.wall_cost();
+        let ok = g.walls < 16 && afford(g, cost);
+        let tip = format!("Частокол вокруг города: +2 к защите. Ближайший налёт: сила {:.0} против защиты {:.0}.", g.next_raid_force(), g.defense());
+        if ui.add_enabled(ok, egui::Button::new(format!("Укрепить · {} ({}/16)", cost_short(cost), g.walls))).on_hover_text(tip).clicked() {
+            cmds.push(Cmd::Wall);
+        }
+        ui.label(small(format!("Налёт: сила {:.0} · оружие мастерской: {}", g.next_raid_force(), g.arms)));
+    });
+}
+
 /// Карточка разведки: отправить разведку и открыть карту.
 fn scout_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) {
     card(ctx, "scout", Align2::RIGHT_BOTTOM, [-10.0, -14.0], |ui| {
@@ -605,6 +658,9 @@ fn play(
             if ui.selectable_label(hud.show_manage, "Управление").on_hover_text("Tab").clicked() {
                 hud.show_manage = !hud.show_manage;
             }
+            if ui.selectable_label(hud.show_stats, "База").on_hover_text("Статистика базы и уровни построек · N").clicked() {
+                hud.show_stats = !hud.show_stats;
+            }
             if ui.button("Меню").clicked() {
                 *action = Action::Menu;
             }
@@ -799,6 +855,9 @@ fn play(
 
     // --- разведка и карта (правый нижний угол) ---
     scout_card(ctx, g, cmds, hud);
+    if hud.show_stats {
+        stats_card(ctx, g, cmds);
+    }
 
     // --- короткое сообщение о событии ---
     let now = ctx.input(|i| i.time);

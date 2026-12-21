@@ -51,6 +51,8 @@ pub struct Hud {
     pub rects: [egui::Rect; 4],
     pub menu_net: bool,
     pub show_map: bool,
+    /// Раздел «База»: статистика города и уровни построек.
+    pub show_stats: bool,
     pub over_ui: bool,
     pub ip_input: String,
 }
@@ -82,6 +84,7 @@ impl Hud {
             rects: [egui::Rect::NOTHING; 4],
             menu_net: false,
             show_map: std::env::var("FB_MAP").is_ok(),
+            show_stats: std::env::var("FB_STATS").is_ok(),
             over_ui: false,
             ip_input: load_last_ip(),
         };
@@ -268,6 +271,8 @@ fn main() {
                 world::footprints.after(world::citizens),
                 world::cleaners.after(world::chores::jobs),
                 world::insects,
+                world::update_levels,
+                world::update_walls,
                 cine::tick.before(camera),
                 cine::watch.after(world::reconcile),
             ),
@@ -440,6 +445,9 @@ fn input(
     }
     if keys.just_pressed(KeyCode::KeyM) {
         hud.show_map = !hud.show_map;
+    }
+    if keys.just_pressed(KeyCode::KeyN) {
+        hud.show_stats = !hud.show_stats;
     }
     if keys.just_pressed(KeyCode::Escape) {
         if hud.show_map {

@@ -79,3 +79,57 @@ pub fn spawn_border(commands: &mut Commands, meshes: &mut Assets<Mesh>, material
         }
     }
 }
+
+/// Сегмент частокола: одно укрепление из шестнадцати по кольцу вокруг города.
+#[derive(Component)]
+pub struct WallSeg(pub u32);
+
+fn palisade_mesh(width: f32, height: f32, log: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let wood = c(118, 84, 54);
+    let wood_d = c(88, 62, 40);
+    let snow = c(230, 240, 252);
+    let n = 6;
+    for i in 0..n {
+        let x = -width * 0.5 + width * (i as f32 + 0.5) / n as f32;
+        let h = height * (0.86 + 0.14 * ((i * 37 % 5) as f32 / 4.0));
+        b.add(log, Transform::from_xyz(x, h * 0.5, 0.0).with_scale(Vec3::new(0.42, h, 0.42)), if i % 2 == 0 { wood } else { wood_d });
+        b.add(log, Transform::from_xyz(x, h + 0.02, 0.0).with_scale(Vec3::new(0.46, 0.14, 0.46)), snow);
+    }
+    b.add(
+        log,
+        Transform::from_xyz(0.0, height * 0.62, 0.26).with_rotation(Quat::from_rotation_z(FRAC_PI_2)).with_scale(Vec3::new(0.3, width, 0.3)),
+        wood_d,
+    );
+    b.build()
+}
+
+/// Шестнадцать сегментов частокола по кольцу вокруг города; видны первые `walls`.
+pub fn spawn_walls(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art, _rng: &mut Rng) {
+    let log = cyl_mesh(8);
+    let wall = meshes.add(palisade_mesh(6.0, 3.0, &log));
+    for i in 0..16u32 {
+        let a = TAU * i as f32 / 16.0 + 0.1;
+        let r = 47.5;
+        let (x, z) = (a.cos() * r, a.sin() * r);
+        commands.spawn((
+            Mesh3d(wall.clone()),
+            MeshMaterial3d(art.solid.clone()),
+            Transform::from_xyz(x, terrain_h(x, z), z).with_rotation(Quat::from_rotation_y(-(a + FRAC_PI_2))),
+            Visibility::Hidden,
+            WallSeg(i),
+        ));
+    }
+}
+
+/// Показывает столько укреплений, сколько построено.
+pub fn update_walls(s: Res<crate::Sess>, mut q: Query<(&WallSeg, &mut Visibility)>, mut last: Local<u32>) {
+    let n = s.game.walls;
+    if n == *last {
+        return;
+    }
+    *last = n;
+    for (w, mut v) in &mut q {
+        *v = if w.0 < n { Visibility::Visible } else { Visibility::Hidden };
+    }
+}

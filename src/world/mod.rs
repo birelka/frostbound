@@ -18,7 +18,8 @@ pub use folk::{Assembly, assemblies, citizens};
 pub use nature::{billboards, sky_light, snow, window_lights};
 pub use layer::{cleaners, footprints, snow_layer};
 pub use insects::insects;
-pub use town::{house_life, obstacles, reconcile, sync_buildings, update_alerts, update_peer, update_pips, update_plots, update_tents};
+pub use border::update_walls;
+pub use town::{house_life, obstacles, reconcile, sync_buildings, update_alerts, update_levels, update_peer, update_pips, update_plots, update_tents};
 
 use crate::Rng;
 use bevy::prelude::*;
@@ -261,6 +262,7 @@ pub struct Meshes {
     pub leg: Handle<Mesh>,
     pub building: Vec<Handle<Mesh>>,
     pub interior: Vec<Handle<Mesh>>,
+    pub gear: Vec<Handle<Mesh>>,
     pub shovel: Handle<Mesh>,
     pub tent: Handle<Mesh>,
     pub person: Vec<Handle<Mesh>>,
@@ -344,6 +346,7 @@ pub fn setup(
         })
         .collect();
     let shovel_raw = layer::shovel_mesh(&box_raw);
+    let gear_raw: Vec<Mesh> = (2..=10).map(|lv| town::gear_mesh(lv, &box_raw, &cyl_raw)).collect();
     let tent_raw = tent_mesh(&box_raw, &cone_raw);
     let person_raw = folk::person_mesh_list(&box_raw, &sphere_raw, &frost_raw, &cyl_raw);
 
@@ -361,6 +364,7 @@ pub fn setup(
     let tent = meshes.add(tent_raw);
     let interior: Vec<Handle<Mesh>> = interior_raw.into_iter().map(|m| meshes.add(m)).collect();
     let shovel = meshes.add(shovel_raw);
+    let gear: Vec<Handle<Mesh>> = gear_raw.into_iter().map(|m| meshes.add(m)).collect();
     let person: Vec<Handle<Mesh>> = person_raw.into_iter().map(|m| meshes.add(m)).collect();
 
     let solid = materials.add(StandardMaterial {
@@ -497,6 +501,7 @@ pub fn setup(
             leg,
             building,
             interior,
+            gear,
             shovel,
             tent,
             person,
@@ -517,6 +522,7 @@ pub fn setup(
     commands.insert_resource(world_nodes);
     commands.init_resource::<chores::Sel>();
     commands.init_resource::<Assembly>();
+    border::spawn_walls(&mut commands, &mut meshes, &art, &mut rng);
     let snow_layer = layer::SnowLayer::new(&mut commands, &mut meshes, &art);
     commands.insert_resource(snow_layer);
     chores::spawn_marker(&mut commands, &art);
