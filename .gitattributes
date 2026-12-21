@@ -1,0 +1,14 @@
+# Windows-клиенту тут нечего переделывать: файлы уже в CRLF из редактора,
+# а бинарники нельзя портить текстовыми преобразованиями.
+* text=auto eol=lf
+
+*.rs   text eol=lf
+*.toml text eol=lf
+*.md   text eol=lf
+*.yml  text eol=lf
+.gitignore text eol=lf
+
+*.png  binary
+*.exe  binary
+*.pdb  binary
+*.zip  binary

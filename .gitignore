@@ -1,0 +1,36 @@
+# Сборка Rust — 3.8 ГБ артефактов, в git не попадает никогда
+/target
+Cargo.lock.bak
+
+# Готовые бинарники: весят ~89 МБ, живут в Releases, а не в истории коммитов
+*.exe
+*.pdb
+*.dll
+/frostbound
+/frostbound.d
+
+# Архивы исходников и рабочие копии, оставшиеся от пересылки проекта
+/*.zip
+/backup_before_update/
+/frostbound-source-updated/
+
+# Кадры для проверки визуала снимаются на лету (FB_SHOT), в репозитории не нужны
+/shots/
+/shots2/
+/shots3/
+/shots3d/
+
+# Логи сборки и тестов
+*.log
+.build.log
+.test.log
+
+# Файлы состояния игры рядом с exe: отметка об обучении и последний адрес друга
+frostbound_tutorial.done
+frostbound_last_ip.txt
+
+# Редакторы и система
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
