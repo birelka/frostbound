@@ -20,14 +20,18 @@ Cargo.lock.bak
 /shots3/
 /shots3d/
 
+# Обложка и витрина itch.io весят ~8 МБ и живут на самом itch, текст страницы — в git
+/itch/*.png
+
 # Логи сборки и тестов
 *.log
 .build.log
 .test.log
 
-# Файлы состояния игры рядом с exe: отметка об обучении и последний адрес друга
+# Файлы состояния игры рядом с exe: отметка об обучении, настройки и последний адрес друга
 frostbound_tutorial.done
 frostbound_last_ip.txt
+frostbound_settings.txt
 
 # Редакторы и система
 /.idea/
