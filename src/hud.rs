@@ -876,7 +876,19 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
         });
         ui.label(small(format!("{}: -{:.1} {} · {}: -{:.1}/{}", tr("Горит"), g.burn_per_hour(), tr("угля/ч"), tr("еда"), g.food_per_hour(), tr("ч"))));
         ui.separator();
-        ui.label(small(format!("{} {:.0}: {} {:.0}, {} {:.0}", tr("Население"), g.total(), tr("больных"), g.sick, tr("погибло"), g.dead)));
+        ui.label(small(format!("{} {}: {} {:.0}, {} {:.0}", tr("Население"), hud.live_pop, tr("больных"), g.sick, tr("погибло"), g.dead)));
+        let kids = hud.ages[0] + hud.ages[1] + hud.ages[2] + hud.ages[3];
+        ui.label(small(format!(
+            "{} {} · {} {} · {} {}",
+            tr("дети"), kids,
+            tr("взрослые"), hud.ages[4],
+            tr("старики"), hud.ages[5]
+        )));
+        ui.label(small(format!(
+            "{} {} · {} {}",
+            tr("работают"), hud.work_live,
+            tr("свободны"), hud.live_pop.saturating_sub(hud.sick_live + hud.work_live)
+        )));
         let cost = g.wall_cost();
         let ok = g.walls < 16 && afford(g, cost);
         let tip = trf(
@@ -1509,9 +1521,9 @@ fn play(
     rects[1] = card(ctx, "city", Align2::LEFT_TOP, [10.0, 62.0], |ui| {
         ui.set_width(196.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{}: {:.0}", tr("Людей"), total)).strong());
-            if g.sick >= 1.0 {
-                ui.colored_label(Color32::from_rgb(190, 220, 120), format!("{} {:.0}", tr("больных"), g.sick));
+            ui.label(RichText::new(format!("{}: {}", tr("Людей"), hud.live_pop)).strong());
+            if hud.sick_live > 0 {
+                ui.colored_label(Color32::from_rgb(190, 220, 120), format!("{} {}", tr("больных"), hud.sick_live));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if fold_btn(ui, hud.fold_city).clicked() {

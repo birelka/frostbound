@@ -739,7 +739,7 @@ pub fn citizens(
     art: Res<Art>,
     time: Res<Time>,
     s: Res<Sess>,
-    hud: Res<Hud>,
+    mut hud: ResMut<Hud>,
     plots: Res<Plots>,
     blockers: Res<Blockers>,
     asm: Res<Assembly>,
@@ -833,6 +833,14 @@ pub fn citizens(
         // больные (первые sick_n) на сходку не идут
         attend.push(c_.age >= 2 && i >= sick_n);
     }
+    let mut buckets = [0usize; 6];
+    for &a in &ages {
+        buckets[a.min(5)] += 1;
+    }
+    hud.live_pop = have;
+    hud.ages = buckets;
+    hud.sick_live = sick_n;
+    hud.work_live = work_n;
     // взрослые во внутренних кольцах, дети сзади
     let mut order: Vec<usize> = Vec::with_capacity(n);
     for band in 0..2 {

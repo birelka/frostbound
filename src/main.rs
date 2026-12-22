@@ -81,6 +81,11 @@ pub struct Hud {
     pub test_sound: u32,
     /// «Выйти из игры» из меню паузы: отдельная система шлёт `AppExit`.
     pub quit: bool,
+    /// Живые жители: сколько сущностей реально стоит в мире, их возрастные группы и роли.
+    pub live_pop: usize,
+    pub ages: [usize; 6],
+    pub sick_live: usize,
+    pub work_live: usize,
 }
 impl Hud {
     fn new(autoplay: bool) -> Self {
@@ -133,6 +138,10 @@ impl Hud {
             copied: None,
             test_sound: 0,
             quit: false,
+            live_pop: 0,
+            ages: [0; 6],
+            sick_live: 0,
+            work_live: 0,
         };
         // FB_CAM="yaw,pitch,dist,tx,tz" — стартовый ракурс для съёмки кадров
         if let Ok(cam) = std::env::var("FB_CAM") {

@@ -365,6 +365,11 @@ static TABLE: &[(&str, &str, &str, &str)] = &[
     ("Население", "Population", "Bevölkerung", "Населення"),
     ("больных", "sick", "kranke", "хворих"),
     ("погибло", "dead", "tot", "загинуло"),
+    ("дети", "children", "Kinder", "діти"),
+    ("взрослые", "adults", "Erwachsene", "дорослі"),
+    ("старики", "elders", "Ältere", "старші"),
+    ("работают", "working", "arbeiten", "працюють"),
+    ("свободны", "idle", "frei", "вільні"),
     ("Горит", "Burning", "Verbrauch", "Горить"),
     ("угля/ч", "coal/h", "Kohle/Std.", "вугілля/год"),
     // --- склад и амбар ---
