@@ -134,17 +134,22 @@ pub fn update_mist(
 #[derive(Component)]
 pub struct WallSeg(pub u32);
 
+/// Ширина сегмента стены с нахлёстом в стыках: хорда кольца укреплений равна ~18.65,
+/// плюс полметра нахлёста, чтобы стыки не щелили по внешнему контуру.
+const SEG_W: f32 = 19.5;
+
+/// Сегмент частокола: плотный ряд брёвен по всей ширине сегмента.
 fn palisade_mesh(width: f32, height: f32, log: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
     let wood = c(118, 84, 54);
     let wood_d = c(88, 62, 40);
     let snow = c(230, 240, 252);
-    let n = 6;
+    let n = 16;
     for i in 0..n {
         let x = -width * 0.5 + width * (i as f32 + 0.5) / n as f32;
         let h = height * (0.86 + 0.14 * ((i * 37 % 5) as f32 / 4.0));
-        b.add(log, Transform::from_xyz(x, h * 0.5, 0.0).with_scale(Vec3::new(0.42, h, 0.42)), if i % 2 == 0 { wood } else { wood_d });
-        b.add(log, Transform::from_xyz(x, h + 0.02, 0.0).with_scale(Vec3::new(0.46, 0.14, 0.46)), snow);
+        b.add(log, Transform::from_xyz(x, h * 0.5, 0.0).with_scale(Vec3::new(1.05, h, 1.05)), if i % 2 == 0 { wood } else { wood_d });
+        b.add(log, Transform::from_xyz(x, h + 0.02, 0.0).with_scale(Vec3::new(1.1, 0.14, 1.1)), snow);
     }
     b.add(
         log,
@@ -154,16 +159,98 @@ fn palisade_mesh(width: f32, height: f32, log: &Mesh) -> Mesh {
     b.build()
 }
 
+/// Меши сегментов по уровням стены: частокол, укреплённый частокол, каменная стена,
+/// стена с башнями (уровни 4 и 5) и ворота — первый сегмент пятого уровня.
+#[derive(Resource, Clone)]
+pub struct WallKits {
+    pub lv: Vec<Handle<Mesh>>,
+    pub gate: Handle<Mesh>,
+}
+
+/// Каменная стена высоты h: тело, зубцы со снегом; с башнями по краям (уровни 4–5).
+fn stone_wall(h: f32, towers: bool, boxm: &Mesh, cylm: &Mesh, cone: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let stone = c(122, 126, 136);
+    let stone_d = c(94, 98, 110);
+    let snow = c(230, 240, 252);
+    let wdt = SEG_W;
+    b.add(boxm, Transform::from_xyz(0.0, h * 0.5, 0.0).with_scale(Vec3::new(wdt, h, 1.4)), stone);
+    b.add(boxm, Transform::from_xyz(0.0, h + 0.12, 0.0).with_scale(Vec3::new(wdt + 0.2, 0.24, 1.7)), stone_d);
+    for i in 0..8 {
+        let x = -wdt * 0.5 + wdt * (i as f32 + 0.5) / 8.0;
+        b.add(boxm, Transform::from_xyz(x, h + 0.62, 0.0).with_scale(Vec3::new(2.0, 0.8, 1.5)), stone_d);
+        b.add(boxm, Transform::from_xyz(x, h + 1.06, 0.0).with_scale(Vec3::new(2.1, 0.14, 1.56)), snow);
+    }
+    if towers {
+        for side in [-1.0f32, 1.0f32] {
+            let x = side * wdt * 0.5;
+            let th = h + 1.6;
+            b.add(cylm, Transform::from_xyz(x, th * 0.5, 0.0).with_scale(Vec3::new(2.6, th, 2.6)), stone_d);
+            b.add(cone, Transform::from_xyz(x, th, 0.0).with_scale(Vec3::new(3.2, 1.9, 3.2)), stone);
+            b.add(cone, Transform::from_xyz(x, th + 1.55, 0.0).with_scale(Vec3::new(0.9, 0.7, 0.9)), snow);
+        }
+    }
+    b.build()
+}
+
+/// Ворота уровня 5: крылья стены по краям сегмента, башни над проездом и распахнутые створки.
+fn gate_mesh(boxm: &Mesh, cylm: &Mesh, cone: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let stone = c(122, 126, 136);
+    let stone_d = c(94, 98, 110);
+    let wood = c(118, 84, 54);
+    let iron = c(70, 74, 84);
+    let snow = c(230, 240, 252);
+    let open = 3.0;
+    let wing = SEG_W * 0.5 - open;
+    for side in [-1.0f32, 1.0f32] {
+        let x = side * (open + wing * 0.5);
+        b.add(boxm, Transform::from_xyz(x, 2.8, 0.0).with_scale(Vec3::new(wing, 5.6, 1.4)), stone);
+        b.add(boxm, Transform::from_xyz(x, 5.72, 0.0).with_scale(Vec3::new(wing + 0.2, 0.24, 1.7)), stone_d);
+        for i in 0..2 {
+            let mx = x - wing * 0.5 + wing * (i as f32 + 0.5) / 2.0;
+            b.add(boxm, Transform::from_xyz(mx, 6.22, 0.0).with_scale(Vec3::new(2.0, 0.8, 1.5)), stone_d);
+            b.add(boxm, Transform::from_xyz(mx, 6.66, 0.0).with_scale(Vec3::new(2.1, 0.14, 1.56)), snow);
+        }
+    }
+    for side in [-1.0f32, 1.0f32] {
+        let x = side * open;
+        let th = 7.4;
+        b.add(cylm, Transform::from_xyz(x, th * 0.5, 0.0).with_scale(Vec3::new(2.6, th, 2.6)), stone_d);
+        b.add(cone, Transform::from_xyz(x, th, 0.0).with_scale(Vec3::new(3.2, 1.9, 3.2)), stone_d);
+        b.add(cone, Transform::from_xyz(x, th + 1.55, 0.0).with_scale(Vec3::new(0.9, 0.7, 0.9)), snow);
+    }
+    b.add(boxm, Transform::from_xyz(0.0, 5.2, 0.0).with_scale(Vec3::new(open * 2.0 + 2.6, 1.2, 1.4)), stone_d);
+    b.add(boxm, Transform::from_xyz(0.0, 5.86, 0.0).with_scale(Vec3::new(open * 2.0 + 2.8, 0.14, 1.6)), snow);
+    for side in [-1.0f32, 1.0f32] {
+        let rot = Quat::from_rotation_y(side * 0.12);
+        b.add(boxm, Transform::from_xyz(side * 1.7, 2.3, 0.0).with_rotation(rot).with_scale(Vec3::new(3.4, 4.6, 0.3)), wood);
+        b.add(boxm, Transform::from_xyz(side * 1.7, 3.6, side * 0.18).with_rotation(rot).with_scale(Vec3::new(3.2, 0.3, 0.12)), iron);
+    }
+    b.build()
+}
+
 /// Шестнадцать сегментов частокола по кольцу вокруг города; видны первые `walls`.
 pub fn spawn_walls(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art, _rng: &mut Rng) {
     let log = cyl_mesh(8);
-    let wall = meshes.add(palisade_mesh(6.0, 3.0, &log));
+    let boxm = box_mesh();
+    let cone = cone_mesh(7);
+    let lv: Vec<Handle<Mesh>> = vec![
+        meshes.add(palisade_mesh(SEG_W, 3.0, &log)),
+        meshes.add(palisade_mesh(SEG_W, 4.3, &log)),
+        meshes.add(stone_wall(4.6, false, &boxm, &log, &cone)),
+        meshes.add(stone_wall(5.6, true, &boxm, &log, &cone)),
+        meshes.add(stone_wall(5.6, true, &boxm, &log, &cone)),
+    ];
+    let gate = meshes.add(gate_mesh(&boxm, &log, &cone));
+    let first = lv[0].clone();
+    commands.insert_resource(WallKits { lv, gate });
     for i in 0..16u32 {
         let a = TAU * i as f32 / 16.0 + 0.1;
         let r = 47.5;
         let (x, z) = (a.cos() * r, a.sin() * r);
         commands.spawn((
-            Mesh3d(wall.clone()),
+            Mesh3d(first.clone()),
             MeshMaterial3d(art.solid.clone()),
             Transform::from_xyz(x, terrain_h(x, z), z).with_rotation(Quat::from_rotation_y(-(a + FRAC_PI_2))),
             Visibility::Hidden,
@@ -172,14 +259,28 @@ pub fn spawn_walls(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
     }
 }
 
-/// Показывает столько укреплений, сколько построено.
-pub fn update_walls(s: Res<crate::Sess>, mut q: Query<(&WallSeg, &mut Visibility)>, mut last: Local<u32>) {
+/// Показывает столько укреплений, сколько построено, и подменяет меш сегментов
+/// под текущий уровень стены; на пятом уровне первый сегмент встаёт с воротами.
+pub fn update_walls(
+    s: Res<crate::Sess>,
+    kits: Res<WallKits>,
+    mut q: Query<(&WallSeg, &mut Visibility, &mut Mesh3d)>,
+    mut last: Local<(u32, u32)>,
+) {
     let n = s.game.walls;
-    if n == *last {
+    let lvl = s.game.wall_lvl;
+    if (n, lvl) == *last {
         return;
     }
-    *last = n;
-    for (w, mut v) in &mut q {
+    *last = (n, lvl);
+    for (w, mut v, mut m) in &mut q {
         *v = if w.0 < n { Visibility::Visible } else { Visibility::Hidden };
+        if w.0 < n {
+            *m = Mesh3d(if lvl >= 5 && w.0 == 0 {
+                kits.gate.clone()
+            } else {
+                kits.lv[(lvl - 1).min(4) as usize].clone()
+            });
+        }
     }
 }

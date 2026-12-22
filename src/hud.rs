@@ -782,8 +782,13 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
         let cost = g.wall_cost();
         let ok = g.walls < 16 && afford(g, cost);
         let tip = trf(
-            "Частокол вокруг города: +2 к защите. Ближайший налёт: сила {0} против защиты {1}.",
-            &[format!("{:.0}", g.next_raid_force()), format!("{:.0}", g.defense())],
+            "Ограждение вокруг города: +{0} к защите за каждое укрепление при уровне стены {1} из 5. Ближайший налёт: сила {2} против защиты {3}.",
+            &[
+                format!("{}", 1 + g.wall_lvl),
+                g.wall_lvl.to_string(),
+                format!("{:.0}", g.next_raid_force()),
+                format!("{:.0}", g.defense()),
+            ],
         );
         if ui
             .add_enabled(ok, egui::Button::new(trf("Укрепить · {0} ({1}/16)", &[cost_short(cost), g.walls.to_string()])))
@@ -791,6 +796,19 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
             .clicked()
         {
             cmds.push(Cmd::Wall);
+        }
+        let wup = g.wall_up_cost();
+        let wup_ok = g.walls > 0 && g.wall_lvl < 5 && afford(g, wup);
+        let wup_tip = trf(
+            "Уровень стены: частокол, укреплённый частокол, каменная стена, башни, ворота. С уровнем каждое укрепление защищает сильнее.",
+            &[],
+        );
+        if ui
+            .add_enabled(wup_ok, egui::Button::new(trf("Улучшить стену · {0} (ур. {1}/5)", &[cost_short(wup), g.wall_lvl.to_string()])))
+            .on_hover_text(wup_tip)
+            .clicked()
+        {
+            cmds.push(Cmd::WallUp);
         }
         let fired = g.fires.iter().filter(|f| **f).count();
         let fok = fired < sim::FIRE_SLOTS && afford(g, sim::FIRE_COST);

@@ -319,6 +319,15 @@ fn main() {
             game.apply(sim::Cmd::Fire);
         }
     }
+    // FB_WALLS="n,lvl" — сразу выставить n укреплений стены и уровень lvl (для кадров уровней стены)
+    if let Ok(w) = std::env::var("FB_WALLS") {
+        if let Some((n, lvl)) = w.split_once(',') {
+            if let (Ok(n), Ok(lvl)) = (n.trim().parse::<u32>(), lvl.trim().parse::<u32>()) {
+                game.walls = n;
+                game.wall_lvl = lvl.clamp(1, 5);
+            }
+        }
+    }
     let exit_at = std::env::var("FB_EXIT_AT").ok().and_then(|v| v.parse::<f32>().ok());
     let cam_path = std::env::var("FB_CAM_PATH").map(|v| parse_cam_path(&v)).unwrap_or_else(|_| CamPath(Vec::new()));
     let window_size = std::env::var("FB_WINDOW")

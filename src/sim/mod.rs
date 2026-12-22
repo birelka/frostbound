@@ -105,6 +105,8 @@ pub enum Cmd {
     /// Костёр: встаёт в ближайший свободный слот вокруг генератора; соседние слоты
     /// стакаются в цепочку, цепочка из трёх и больше костров даёт лагерь.
     Fire,
+    /// Улучшить стену: уровень 1..=5, защита за каждое укрепление растёт.
+    WallUp,
     /// Склад: поднимает предел запаса по всем ресурсам.
     Store,
     /// Амбар: налёт уносит куда меньше еды.
@@ -226,6 +228,9 @@ pub struct Game {
     pub fires: Vec<bool>,
     /// Лагеря (цепочки из трёх и больше костров): открывают новые кольца участков.
     pub camps: u32,
+    /// Уровень городской стены 1..=5: частокол, укреплённый частокол, каменная стена,
+    /// стена с башнями, стена с воротами. Защита за каждое укрепление растёт с уровнем.
+    pub wall_lvl: u32,
     /// Склады: каждый поднимает предел запаса, всё сверх предела добывается впустую.
     pub stores: u32,
     /// Амбары: прорвавшийся налёт уносит куда меньше еды.
@@ -306,6 +311,7 @@ impl Game {
             walls: 0,
             fires: vec![false; FIRE_SLOTS],
             camps: 0,
+            wall_lvl: 1,
             stores: 0,
             barns: 0,
             spill: 0,
@@ -544,6 +550,10 @@ impl Game {
     pub fn wall_cost(&self) -> (f64, f64) {
         (20.0 + 4.0 * self.walls as f64, 6.0 + 2.0 * self.walls as f64)
     }
+    pub fn wall_up_cost(&self) -> (f64, f64) {
+        let l = self.wall_lvl as f64;
+        (30.0 * l, 15.0 * l)
+    }
     /// Предел запаса по ресурсу: база плюс вклад каждого склада.
     pub fn cap(&self, k: usize) -> f64 {
         BASE_CAP[k] + STORE_GAIN[k] * self.stores as f64
@@ -576,9 +586,9 @@ impl Game {
     pub fn raid_food_share(&self) -> f64 {
         (RAID_FOOD - BARN_RAID_RELIEF * self.barns as f64).max(0.01)
     }
-    /// Защита города от налётов: укрепления и оружие.
+    /// Защита города от налётов: укрепления (с множителем уровня стены) и оружие.
     pub fn defense(&self) -> f64 {
-        self.walls as f64 * 2.0 + self.arms as f64
+        self.walls as f64 * (1.0 + self.wall_lvl as f64) + self.arms as f64
     }
     /// Сила налёта в заданный день (растёт со временем).
     pub fn raid_force(day: f64) -> f64 {
@@ -685,6 +695,15 @@ impl Game {
                 if self.pay(self.wall_cost()) {
                     self.walls += 1;
                     self.note("Построено укрепление: защита города {0} из 16.", &[self.walls.to_string()]);
+                }
+            }
+            Cmd::WallUp if self.walls > 0 && self.wall_lvl < 5 => {
+                if self.pay(self.wall_up_cost()) {
+                    self.wall_lvl += 1;
+                    self.note(
+                        "Стена улучшена до уровня {0}: каждое укрепление даёт {1} защиты.",
+                        &[self.wall_lvl.to_string(), (1 + self.wall_lvl).to_string()],
+                    );
                 }
             }
             Cmd::Fire if self.fires.iter().any(|f| !*f) => {
@@ -1347,6 +1366,7 @@ impl Game {
                 self.stores as u64,
                 self.barns as u64,
                 self.camps as u64,
+                self.wall_lvl as u64,
             ]
             .iter()
             .map(|v| v.to_string())
@@ -1365,7 +1385,7 @@ impl Game {
         let nums: Vec<f64> = parts[0].split(' ').filter_map(|v| v.parse().ok()).collect();
         let arrs: Vec<f64> = parts[1].split(' ').filter_map(|v| v.parse().ok()).collect();
         let misc: Vec<u64> = parts[2].split(' ').filter_map(|v| v.parse().ok()).collect();
-        if nums.len() < 13 || (nums.len() - 13) % 2 != 0 || arrs.len() != 4 + 6 + 6 + 3 + 6 + FIRE_SLOTS || misc.len() != 16 {
+        if nums.len() < 13 || (nums.len() - 13) % 2 != 0 || arrs.len() != 4 + 6 + 6 + 3 + 6 + FIRE_SLOTS || misc.len() != 17 {
             return false;
         }
         self.ticks = nums[0] as u64;
@@ -1417,6 +1437,7 @@ impl Game {
         self.stores = (misc[13] as u32).min(MAX_STORES);
         self.barns = (misc[14] as u32).min(MAX_BARNS);
         self.camps = misc[15] as u32;
+        self.wall_lvl = (misc[16] as u32).clamp(1, 5);
         self.builds.clear();
         for p in nums[13..].chunks(2) {
             self.builds.push((p[0] as u8, self.hour + p[1].max(0.0)));
@@ -1442,6 +1463,7 @@ impl Cmd {
             Cmd::LevelUp(b) => format!("L {b}"),
             Cmd::Wall => "W".into(),
             Cmd::Fire => "F".into(),
+            Cmd::WallUp => "V".into(),
             Cmd::Store => "C".into(),
             Cmd::Barn => "N".into(),
             Cmd::Upgrade(i) => format!("U {i}"),
@@ -1465,6 +1487,7 @@ impl Cmd {
             "L" => Cmd::LevelUp(n()? as usize),
             "W" => Cmd::Wall,
             "F" => Cmd::Fire,
+            "V" => Cmd::WallUp,
             "C" => Cmd::Store,
             "N" => Cmd::Barn,
             "U" => Cmd::Upgrade(n()? as usize),
@@ -1540,7 +1563,7 @@ mod net_tests {
     }
     #[test]
     fn cmd_roundtrip() {
-        for c in [Cmd::Assign(2, -5), Cmd::Build(3), Cmd::Chapel, Cmd::Heat(2), Cmd::Ignite, Cmd::Explore(-1), Cmd::Explore(7), Cmd::LevelUp(2), Cmd::Wall, Cmd::Fire, Cmd::Store, Cmd::Barn, Cmd::Upgrade(1), Cmd::Insulate, Cmd::Overtime, Cmd::Soup, Cmd::Auto] {
+        for c in [Cmd::Assign(2, -5), Cmd::Build(3), Cmd::Chapel, Cmd::Heat(2), Cmd::Ignite, Cmd::Explore(-1), Cmd::Explore(7), Cmd::LevelUp(2), Cmd::Wall, Cmd::Fire, Cmd::WallUp, Cmd::Store, Cmd::Barn, Cmd::Upgrade(1), Cmd::Insulate, Cmd::Overtime, Cmd::Soup, Cmd::Auto] {
             let d = Cmd::decode(&c.encode()).unwrap();
             assert_eq!(c.encode(), d.encode());
         }
@@ -1579,5 +1602,30 @@ mod net_tests {
         m.res[3] = 0.0;
         m.apply(Cmd::Fire);
         assert!(!m.fires.iter().any(|f| *f));
+    }
+    #[test]
+    fn wall_levels_raise_defense() {
+        let mut g = Game::new();
+        g.res[1] = 1000.0;
+        g.res[3] = 1000.0;
+        g.apply(Cmd::Wall);
+        assert_eq!(g.wall_lvl, 1);
+        assert_eq!(g.defense(), 2.0);
+        for _ in 0..4 {
+            g.apply(Cmd::WallUp);
+        }
+        assert_eq!(g.wall_lvl, 5);
+        assert_eq!(g.defense(), 6.0);
+        g.apply(Cmd::WallUp);
+        assert_eq!(g.wall_lvl, 5);
+        let mut k = Game::new();
+        assert!(k.decode(&g.encode()));
+        assert_eq!(k.wall_lvl, 5);
+        // без заборов улучшать нечего
+        let mut h = Game::new();
+        h.res[1] = 1000.0;
+        h.res[3] = 1000.0;
+        h.apply(Cmd::WallUp);
+        assert_eq!(h.wall_lvl, 1);
     }
 }
