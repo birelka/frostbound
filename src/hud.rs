@@ -889,6 +889,7 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
             tr("работают"), hud.work_live,
             tr("свободны"), hud.live_pop.saturating_sub(hud.sick_live + hud.work_live)
         )));
+        ui.label(small(format!("{}: {}/8", tr("Пасхалки"), hud.eggs)));
         let cost = g.wall_cost();
         let ok = g.walls < 16 && afford(g, cost);
         let tip = trf(
@@ -1857,6 +1858,13 @@ fn play(
                 });
             });
         }
+    }
+
+    // --- подсказка забора пасхалки рядом с найденной ---
+    if hud.egg_near && !hud.clean {
+        card(ctx, "egg_hint", Align2::CENTER_TOP, [0.0, rects[0].height() + 14.0], |ui| {
+            ui.label(small(tr("F — забрать пасхалку")));
+        });
     }
 
     // --- баннер бури ---

@@ -370,6 +370,9 @@ static TABLE: &[(&str, &str, &str, &str)] = &[
     ("старики", "elders", "Ältere", "старші"),
     ("работают", "working", "arbeiten", "працюють"),
     ("свободны", "idle", "frei", "вільні"),
+    ("Пасхалки", "Easter eggs", "Fundstücke", "Пасхалки"),
+    ("F — забрать пасхалку", "F — pick up the easter egg", "F — Fundstück aufheben", "F — забрати пасхалку"),
+    ("Пасхалка забрана и записана в статистику", "Easter egg picked up and logged", "Fundstück aufgehoben und protokolliert", "Пасхалку забрано та записано у статистику"),
     ("Горит", "Burning", "Verbrauch", "Горить"),
     ("угля/ч", "coal/h", "Kohle/Std.", "вугілля/год"),
     // --- склад и амбар ---
