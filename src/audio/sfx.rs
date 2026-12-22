@@ -1,7 +1,5 @@
 //! Рецепты звуковых эффектов: всё собирается из осцилляторов и шума, без файлов.
 
-
-
 use super::synth::{BAND, HIGH, LOW, Noise, Shape, Sound, Tone, default, hz};
 
 /// Короткий сухой тик интерфейса.
@@ -395,7 +393,11 @@ pub fn hunt() -> Sound {
 pub fn wolf() -> Sound {
     let mut s = Sound::new(2.6);
     let base = hz(15.0);
-    for (mul, amp, pan) in [(1.0f32, 0.30f32, -0.1f32), (2.02, 0.09, 0.15), (3.01, 0.04, 0.0)] {
+    for (mul, amp, pan) in [
+        (1.0f32, 0.30f32, -0.1f32),
+        (2.02, 0.09, 0.15),
+        (3.01, 0.04, 0.0),
+    ] {
         s.tone(&Tone {
             at: 0.15,
             dur: 1.9,
@@ -927,7 +929,10 @@ pub fn victory() -> Sound {
 /// Поражение: минорное нисхождение и затухающий ветер.
 pub fn defeat() -> Sound {
     let mut s = Sound::new(5.6);
-    for (i, f) in [hz(-4.0), hz(-9.0), hz(-16.0), hz(-21.0)].iter().enumerate() {
+    for (i, f) in [hz(-4.0), hz(-9.0), hz(-16.0), hz(-21.0)]
+        .iter()
+        .enumerate()
+    {
         s.tone(&Tone {
             at: i as f32 * 0.62,
             dur: 2.6,

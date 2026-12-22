@@ -2,15 +2,24 @@
 //! меню, обучение при первом входе и экран игры по сети.
 use crate::net::{self, Net, Role};
 use crate::world::{self, Kind, Plots};
-use crate::{Hud, Rng, Screen, Sess};
+use crate::{Hud, Screen, Sess};
 use bevy::prelude::*;
-use bevy_egui::{EguiContexts, egui};
+use bevy_egui::{egui, EguiContexts};
 use frostbound::i18n::{self, tr, trf};
-use frostbound::sim::{self, BLD_INFO, CAP, Cmd, Game, HEAT_BONUS, HEAT_NAMES, RES, UPGRADES, WIN_DAY};
+use frostbound::sim::{
+    self, Cmd, Game, BLD_INFO, CAP, HEAT_BONUS, HEAT_NAMES, RES, UPGRADES, WIN_DAY,
+};
 
 use egui::{Align2, Color32, RichText};
 
-const SHORT: [&str; 6] = ["Шахта", "Лесопилка", "Охотники", "Теплица", "Мастерская", "Медпункт"];
+const SHORT: [&str; 6] = [
+    "Шахта",
+    "Лесопилка",
+    "Охотники",
+    "Теплица",
+    "Мастерская",
+    "Медпункт",
+];
 const RES_COL: [Color32; 5] = [
     Color32::from_rgb(160, 166, 182),
     Color32::from_rgb(204, 150, 98),
@@ -69,9 +78,15 @@ fn setup_style(ctx: &egui::Context) {
         v.window_corner_radius = egui::CornerRadius::same(14);
         v.window_shadow = egui::Shadow::NONE;
         v.popup_shadow = egui::Shadow::NONE;
-        v.window_stroke = egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 180, 220, 46));
+        v.window_stroke =
+            egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 180, 220, 46));
         let r = egui::CornerRadius::same(8);
-        for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.noninteractive] {
+        for w in [
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.noninteractive,
+        ] {
             w.corner_radius = r;
         }
         v.widgets.inactive.weak_bg_fill = Color32::from_rgba_unmultiplied(70, 90, 124, 70);
@@ -94,7 +109,13 @@ fn frame() -> egui::Frame {
 }
 
 /// Плавающая карточка; возвращает её прямоугольник.
-fn card(ctx: &egui::Context, id: &str, anchor: Align2, off: [f32; 2], add: impl FnOnce(&mut egui::Ui)) -> egui::Rect {
+fn card(
+    ctx: &egui::Context,
+    id: &str,
+    anchor: Align2,
+    off: [f32; 2],
+    add: impl FnOnce(&mut egui::Ui),
+) -> egui::Rect {
     egui::Area::new(egui::Id::new(id))
         .anchor(anchor, off)
         .show(ctx, |ui| {
@@ -128,8 +149,16 @@ fn fold_btn(ui: &mut egui::Ui, folded: bool) -> egui::Response {
             egui::pos2(c.x, c.y + s * 0.85),
         ]
     };
-    ui.painter().add(egui::Shape::convex_polygon(pts.to_vec(), TXT_SOFT, egui::Stroke::NONE));
-    btn.on_hover_text(tr(if folded { "Развернуть панель" } else { "Свернуть панель" }))
+    ui.painter().add(egui::Shape::convex_polygon(
+        pts.to_vec(),
+        TXT_SOFT,
+        egui::Stroke::NONE,
+    ));
+    btn.on_hover_text(tr(if folded {
+        "Развернуть панель"
+    } else {
+        "Свернуть панель"
+    }))
 }
 
 /// Светлый тон того же ресурса — для грани/блика на значке.
@@ -151,78 +180,116 @@ fn res_icon(ui: &mut egui::Ui, i: usize) {
     let (x, y) = (r.min.x, r.min.y);
     let st = egui::Stroke::new(0.9, INK);
     let (col, hi) = (RES_COL[i], RES_HI[i]);
-    let poly = |pts: Vec<egui::Pos2>, fill: Color32| p.add(egui::Shape::convex_polygon(pts, fill, st));
-    let line = |a: egui::Pos2, b: egui::Pos2, w: f32| p.line_segment([a, b], egui::Stroke::new(w, INK));
+    let poly =
+        |pts: Vec<egui::Pos2>, fill: Color32| p.add(egui::Shape::convex_polygon(pts, fill, st));
+    let line =
+        |a: egui::Pos2, b: egui::Pos2, w: f32| p.line_segment([a, b], egui::Stroke::new(w, INK));
     match i {
         0 => {
             // уголь: гранёный кусок со светлой верхней гранью
-            poly(vec![
-                egui::pos2(x + 2.0, y + 6.4),
-                egui::pos2(x + 5.0, y + 1.6),
-                egui::pos2(x + 11.2, y + 3.2),
-                egui::pos2(x + 12.4, y + 9.2),
-                egui::pos2(x + 7.8, y + 12.6),
-                egui::pos2(x + 2.8, y + 11.0),
-            ], col);
-            poly(vec![
-                egui::pos2(x + 5.0, y + 1.6),
-                egui::pos2(x + 11.2, y + 3.2),
-                egui::pos2(x + 8.6, y + 6.6),
-                egui::pos2(x + 4.2, y + 6.2),
-            ], hi);
+            poly(
+                vec![
+                    egui::pos2(x + 2.0, y + 6.4),
+                    egui::pos2(x + 5.0, y + 1.6),
+                    egui::pos2(x + 11.2, y + 3.2),
+                    egui::pos2(x + 12.4, y + 9.2),
+                    egui::pos2(x + 7.8, y + 12.6),
+                    egui::pos2(x + 2.8, y + 11.0),
+                ],
+                col,
+            );
+            poly(
+                vec![
+                    egui::pos2(x + 5.0, y + 1.6),
+                    egui::pos2(x + 11.2, y + 3.2),
+                    egui::pos2(x + 8.6, y + 6.6),
+                    egui::pos2(x + 4.2, y + 6.2),
+                ],
+                hi,
+            );
         }
         1 => {
             // дерево: бревно с годовыми кольцами на торце
-            let log = egui::Rect::from_min_max(egui::pos2(x + 1.2, y + 4.6), egui::pos2(x + 11.6, y + 9.8));
+            let log = egui::Rect::from_min_max(
+                egui::pos2(x + 1.2, y + 4.6),
+                egui::pos2(x + 11.6, y + 9.8),
+            );
             p.rect_filled(log, 2.2, col);
             p.rect_stroke(log, 2.2, st, egui::StrokeKind::Inside);
-            line(egui::pos2(x + 3.0, y + 6.2), egui::pos2(x + 9.4, y + 6.2), 0.7);
+            line(
+                egui::pos2(x + 3.0, y + 6.2),
+                egui::pos2(x + 9.4, y + 6.2),
+                0.7,
+            );
             p.circle_filled(egui::pos2(x + 11.4, y + 7.2), 2.4, hi);
-            p.circle_stroke(egui::pos2(x + 11.4, y + 7.2), 2.4, egui::Stroke::new(0.8, INK));
+            p.circle_stroke(
+                egui::pos2(x + 11.4, y + 7.2),
+                2.4,
+                egui::Stroke::new(0.8, INK),
+            );
         }
         2 => {
             // еда: яблоко с плодоножкой и листом
             p.circle_filled(egui::pos2(x + 5.6, y + 8.8), 3.7, col);
             p.circle_filled(egui::pos2(x + 9.2, y + 8.8), 3.5, col);
             p.circle_filled(egui::pos2(x + 6.4, y + 7.0), 1.5, hi);
-            line(egui::pos2(x + 7.3, y + 5.4), egui::pos2(x + 7.9, y + 2.4), 1.1);
-            poly(vec![
-                egui::pos2(x + 8.1, y + 3.4),
-                egui::pos2(x + 12.4, y + 1.8),
-                egui::pos2(x + 11.2, y + 4.8),
-            ], hi);
+            line(
+                egui::pos2(x + 7.3, y + 5.4),
+                egui::pos2(x + 7.9, y + 2.4),
+                1.1,
+            );
+            poly(
+                vec![
+                    egui::pos2(x + 8.1, y + 3.4),
+                    egui::pos2(x + 12.4, y + 1.8),
+                    egui::pos2(x + 11.2, y + 4.8),
+                ],
+                hi,
+            );
         }
         3 => {
             // сталь: слиток с гранёной шапкой
-            poly(vec![
-                egui::pos2(x + 1.6, y + 11.8),
-                egui::pos2(x + 12.4, y + 11.8),
-                egui::pos2(x + 10.2, y + 6.0),
-                egui::pos2(x + 3.8, y + 6.0),
-            ], col);
-            poly(vec![
-                egui::pos2(x + 3.8, y + 6.0),
-                egui::pos2(x + 10.2, y + 6.0),
-                egui::pos2(x + 8.8, y + 2.6),
-                egui::pos2(x + 5.2, y + 2.6),
-            ], hi);
+            poly(
+                vec![
+                    egui::pos2(x + 1.6, y + 11.8),
+                    egui::pos2(x + 12.4, y + 11.8),
+                    egui::pos2(x + 10.2, y + 6.0),
+                    egui::pos2(x + 3.8, y + 6.0),
+                ],
+                col,
+            );
+            poly(
+                vec![
+                    egui::pos2(x + 3.8, y + 6.0),
+                    egui::pos2(x + 10.2, y + 6.0),
+                    egui::pos2(x + 8.8, y + 2.6),
+                    egui::pos2(x + 5.2, y + 2.6),
+                ],
+                hi,
+            );
         }
         _ => {
             // камень: две неровные глыбы
-            poly(vec![
-                egui::pos2(x + 1.6, y + 10.8),
-                egui::pos2(x + 3.2, y + 4.4),
-                egui::pos2(x + 7.0, y + 2.2),
-                egui::pos2(x + 12.2, y + 5.2),
-                egui::pos2(x + 11.0, y + 11.8),
-                egui::pos2(x + 5.0, y + 12.2),
-            ], col);
-            poly(vec![
-                egui::pos2(x + 3.2, y + 4.4),
-                egui::pos2(x + 7.0, y + 2.2),
-                egui::pos2(x + 8.4, y + 6.8),
-                egui::pos2(x + 4.4, y + 8.2),
-            ], hi);
+            poly(
+                vec![
+                    egui::pos2(x + 1.6, y + 10.8),
+                    egui::pos2(x + 3.2, y + 4.4),
+                    egui::pos2(x + 7.0, y + 2.2),
+                    egui::pos2(x + 12.2, y + 5.2),
+                    egui::pos2(x + 11.0, y + 11.8),
+                    egui::pos2(x + 5.0, y + 12.2),
+                ],
+                col,
+            );
+            poly(
+                vec![
+                    egui::pos2(x + 3.2, y + 4.4),
+                    egui::pos2(x + 7.0, y + 2.2),
+                    egui::pos2(x + 8.4, y + 6.8),
+                    egui::pos2(x + 4.4, y + 8.2),
+                ],
+                hi,
+            );
         }
     }
 }
@@ -231,21 +298,46 @@ fn res_icon(ui: &mut egui::Ui, i: usize) {
 fn end_stat(ui: &mut egui::Ui, label: &str, value: &str) {
     let (r, _) = ui.allocate_exact_size(egui::vec2(94.0, 42.0), egui::Sense::hover());
     let p = ui.painter();
-    p.rect_filled(r, CHIP_R * 2.0, Color32::from_rgba_unmultiplied(150, 180, 220, 16));
+    p.rect_filled(
+        r,
+        CHIP_R * 2.0,
+        Color32::from_rgba_unmultiplied(150, 180, 220, 16),
+    );
     p.line_segment(
-        [egui::pos2(r.min.x, r.max.y - 1.0), egui::pos2(r.max.x, r.max.y - 1.0)],
+        [
+            egui::pos2(r.min.x, r.max.y - 1.0),
+            egui::pos2(r.max.x, r.max.y - 1.0),
+        ],
         egui::Stroke::new(HAIR, LINE_CARD),
     );
-    p.text(r.center() + egui::vec2(0.0, -9.0), Align2::CENTER_CENTER, label,
-        egui::FontId::proportional(FONT_SM), TXT_FAINT);
-    p.text(r.center() + egui::vec2(0.0, 8.0), Align2::CENTER_CENTER, value,
-        egui::FontId::proportional(17.0), TXT_BRIGHT);
+    p.text(
+        r.center() + egui::vec2(0.0, -9.0),
+        Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(FONT_SM),
+        TXT_FAINT,
+    );
+    p.text(
+        r.center() + egui::vec2(0.0, 8.0),
+        Align2::CENTER_CENTER,
+        value,
+        egui::FontId::proportional(17.0),
+        TXT_BRIGHT,
+    );
 }
 
 /// Тяжесть записи журнала: беда краснеет, успех зеленеет. Ключевые слова русские, поэтому
 /// тяжесть считается по шаблону записи, а не по переведённому тексту.
 fn severity(s: &str) -> Color32 {
-    const BAD_KW: [&str; 7] = ["бур", "погиб", "голод", "мороз", "сломал", "погас", "впустую"];
+    const BAD_KW: [&str; 7] = [
+        "бур",
+        "погиб",
+        "голод",
+        "мороз",
+        "сломал",
+        "погас",
+        "впустую",
+    ];
     const OK_KW: [&str; 4] = ["постро", "вернул", "готово", "открыл"];
     let low = s.to_lowercase();
     if BAD_KW.iter().any(|k| low.contains(k)) {
@@ -278,10 +370,19 @@ fn meter(ui: &mut egui::Ui, w: f32, h: f32, frac: f32, col: Color32) -> egui::Re
 }
 
 fn small(t: impl Into<String>) -> RichText {
-    RichText::new(t.into()).size(12.5).color(Color32::from_rgb(168, 182, 204))
+    RichText::new(t.into())
+        .size(12.5)
+        .color(Color32::from_rgb(168, 182, 204))
 }
 
-const AGES: [&str; 6] = ["Младенец", "Малыш", "Ребёнок", "Отрок", "Взрослый", "Старик"];
+const AGES: [&str; 6] = [
+    "Младенец",
+    "Малыш",
+    "Ребёнок",
+    "Отрок",
+    "Взрослый",
+    "Старик",
+];
 
 /// Карточка выбранного рабочего: возраст, текущий приказ и кнопки приказа.
 fn worker(
@@ -291,7 +392,6 @@ fn worker(
     folks: &Query<(&Transform, &world::folk::Citizen)>,
     jobs: &Query<&world::chores::Job>,
     ec: &mut Commands,
-    rng: &mut Rng,
     dx: f32,
 ) {
     let Some(e) = sel.0 else { return };
@@ -302,6 +402,9 @@ fn worker(
             world::chores::JobKind::Chop(_) => tr("рубит дерево"),
             world::chores::JobKind::Mine(_) => tr("копает руду"),
             world::chores::JobKind::Explore(_) => tr("в разведке"),
+            world::chores::JobKind::TargetChop => tr("выбирает дерево"),
+            world::chores::JobKind::TargetMine => tr("выбирает руду"),
+            world::chores::JobKind::TargetExplore => tr("выбирает точку"),
         },
         Err(_) => tr("ждет приказа"),
     };
@@ -316,7 +419,11 @@ fn worker(
         );
         ui.horizontal(|ui| {
             ui.label(small(tr("Специальность:")));
-            let spec = if c.spec == world::folk::NO_SPEC { tr("ещё не выбрал") } else { tr(world::folk::SPECS[(c.spec as usize).min(5)]) };
+            let spec = if c.spec == world::folk::NO_SPEC {
+                tr("ещё не выбрал")
+            } else {
+                tr(world::folk::SPECS[(c.spec as usize).min(5)])
+            };
             ui.label(RichText::new(spec).strong().size(13.5));
         });
         if c.spec != world::folk::NO_SPEC {
@@ -331,31 +438,65 @@ fn worker(
                 ui.label(small(format!("{:.0}%", c.skill * 100.0)));
             });
         }
-        let hp = if c.sick { 0.35 } else if c.age >= 5 { 0.75 } else { 1.0 };
+        let hp = if c.sick {
+            0.35
+        } else if c.age >= 5 {
+            0.75
+        } else {
+            1.0
+        };
         ui.horizontal(|ui| {
             ui.label(small(tr("Здоровье")));
-            let col = if hp < 0.5 { Color32::from_rgb(200, 84, 72) } else { Color32::from_rgb(86, 178, 106) };
-            ui.add(egui::ProgressBar::new(hp).fill(col).desired_height(8.0).desired_width(120.0));
-            ui.label(small(if c.sick { tr("болен") } else { tr("здоров") }));
+            let col = if hp < 0.5 {
+                Color32::from_rgb(200, 84, 72)
+            } else {
+                Color32::from_rgb(86, 178, 106)
+            };
+            ui.add(
+                egui::ProgressBar::new(hp)
+                    .fill(col)
+                    .desired_height(8.0)
+                    .desired_width(120.0),
+            );
+            ui.label(small(if c.sick {
+                tr("болен")
+            } else {
+                tr("здоров")
+            }));
         });
         ui.horizontal(|ui| {
-            for (k, t, ok) in [
-                (0u8, tr("Рубить"), trees),
-                (1, tr("Копать"), ores),
-                (2, tr("Разведка"), true),
+            for (kind, text, enabled) in [
+                (world::chores::JobKind::TargetChop, tr("Рубить"), trees),
+                (world::chores::JobKind::TargetMine, tr("Копать"), ores),
+                (world::chores::JobKind::TargetExplore, tr("Разведка"), true),
             ] {
-                let b = ui.add_enabled(ok, egui::Button::new(t));
+                let b = ui.add_enabled(enabled, egui::Button::new(text));
                 if b.clicked() {
-                    if let Some(j) = world::chores::pick(nodes, here, k, rng) {
-                        ec.entity(e).insert(j);
-                    }
+                    ec.entity(e).insert(world::chores::Job {
+                        kind,
+                        prog: 0.0,
+                        chop_started: false,
+                    });
                 }
             }
             if ui.button(tr("Отпустить")).clicked() {
                 world::chores::release(ec, e);
             }
         });
-        ui.label(small(tr("Специальность житель выбирает сам. Клик по жителю — выбрать, X/C/V/B — приказ.")));
+        if let Ok(j) = jobs.get(e) {
+            let hint = match j.kind {
+                world::chores::JobKind::TargetChop => Some("Кликните по дереву на карте"),
+                world::chores::JobKind::TargetMine => Some("Кликните по руде на карте"),
+                world::chores::JobKind::TargetExplore => Some("Кликните по месту для разведки"),
+                _ => None,
+            };
+            if let Some(hint) = hint {
+                ui.label(small(tr(hint)));
+            }
+        }
+        ui.label(small(tr(
+            "Кликните по жителю, выберите действие и цель на карте. Esc отменяет выбор цели.",
+        )));
     });
 }
 
@@ -370,7 +511,6 @@ pub fn ui_system(
     mut ec: Commands,
     sel: Res<world::chores::Sel>,
     nodes: Res<world::nodes::Nodes>,
-    mut rng: ResMut<Rng>,
     folks: Query<(&Transform, &world::folk::Citizen)>,
     jobs: Query<&world::chores::Job>,
     asm: Res<world::Assembly>,
@@ -390,7 +530,8 @@ pub fn ui_system(
     match hud.screen {
         Screen::Menu => {
             hud.free = ctx.viewport_rect();
-            let can_continue = (s.game.ticks > 0 && s.game.state == sim::State::Play) || net.connected;
+            let can_continue =
+                (s.game.ticks > 0 && s.game.state == sim::State::Play) || net.connected;
             menu(&ctx, &mut action, can_continue, &mut hud, &mut net);
             hud.over_ui = true;
         }
@@ -423,20 +564,39 @@ pub fn ui_system(
                 }
                 hud.over_ui = hud.show_map || hud.show_stats;
             } else {
-            let rects = play(&ctx, &s.game, &mut hud, &plots, &mut cmds, &mut speed, &mut selected, &mut action, &net, &mut toast);
-            hud.rects = rects;
-            if !client {
-                worker(&ctx, &sel, &nodes, &folks, &jobs, &mut ec, &mut rng, if hud.show_stats { 262.0 } else { 10.0 });
-            }
-            gathering(&ctx, &asm);
-            tutorial(&ctx, &mut hud, &s.game, selected, &mut speed, &cmds);
-            if cine.playing {
-                cine_overlay(&ctx, &cine);
-            }
-            if hud.show_map {
-                map_panel(&ctx, &s.game, &mut cmds, &mut hud);
-            }
-            hud.over_ui = ctx.is_pointer_over_egui() || hud.show_map;
+                let rects = play(
+                    &ctx,
+                    &s.game,
+                    &mut hud,
+                    &plots,
+                    &mut cmds,
+                    &mut speed,
+                    &mut selected,
+                    &mut action,
+                    &net,
+                    &mut toast,
+                );
+                hud.rects = rects;
+                if !client {
+                    worker(
+                        &ctx,
+                        &sel,
+                        &nodes,
+                        &folks,
+                        &jobs,
+                        &mut ec,
+                        if hud.show_stats { 262.0 } else { 10.0 },
+                    );
+                }
+                gathering(&ctx, &asm);
+                tutorial(&ctx, &mut hud, &s.game, selected, &mut speed, &cmds);
+                if cine.playing {
+                    cine_overlay(&ctx, &cine);
+                }
+                if hud.show_map {
+                    map_panel(&ctx, &s.game, &mut cmds, &mut hud);
+                }
+                hud.over_ui = ctx.is_pointer_over_egui() || hud.show_map;
             }
         }
     }
@@ -509,7 +669,8 @@ pub fn ui_system(
 }
 
 fn big_button(ui: &mut egui::Ui, text: &str, primary: bool) -> bool {
-    let mut b = egui::Button::new(RichText::new(text).size(18.0).color(Color32::WHITE)).min_size(egui::vec2(260.0, 36.0));
+    let mut b = egui::Button::new(RichText::new(text).size(18.0).color(Color32::WHITE))
+        .min_size(egui::vec2(260.0, 36.0));
     if primary {
         b = b.fill(Color32::from_rgb(196, 112, 48));
     }
@@ -528,7 +689,11 @@ const PEER_COLORS: [Color32; net::SLOTS] = [
 fn slots(ui: &mut egui::Ui, net: &Net) {
     for s in 0..net::SLOTS {
         let here = s == net.slot;
-        let who = if s == 0 { tr("Хост").to_string() } else { format!("{} {}", tr("Игрок"), s) };
+        let who = if s == 0 {
+            tr("Хост").to_string()
+        } else {
+            format!("{} {}", tr("Игрок"), s)
+        };
         let (dot, state) = if here {
             (PEER_COLORS[s], tr("это вы"))
         } else if net.peer(s).on {
@@ -538,39 +703,62 @@ fn slots(ui: &mut egui::Ui, net: &Net) {
         };
         ui.horizontal(|ui| {
             ui.label(RichText::new("●").size(14.0).color(dot));
-            ui.label(RichText::new(format!("{who} · {}", state)).size(14.0).color(if here || net.peer(s).on { Color32::WHITE } else { Color32::from_rgb(150, 162, 178) }));
+            ui.label(
+                RichText::new(format!("{who} · {}", state))
+                    .size(14.0)
+                    .color(if here || net.peer(s).on {
+                        Color32::WHITE
+                    } else {
+                        Color32::from_rgb(150, 162, 178)
+                    }),
+            );
         });
     }
 }
 
 /// Меню паузы: открывается по ESC. Мир уже замер — симуляция не идёт вне `Screen::Play`.
 fn pause_menu(ctx: &egui::Context, action: &mut Action) {
-    egui::Area::new(egui::Id::new("pause")).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-        frame().inner_margin(egui::Margin::symmetric(30, 24)).show(ui, |ui| {
-            ui.set_width(300.0);
-            ui.vertical_centered(|ui| {
-                ui.label(RichText::new(tr("Пауза")).size(30.0).strong().color(TXT_BRIGHT));
-                ui.add_space(10.0);
-                if big_button(ui, tr("Продолжить"), true) {
-                    *action = Action::Resume;
-                }
-                if big_button(ui, tr("Настройки"), false) {
-                    *action = Action::Settings;
-                }
-                if big_button(ui, tr("Выйти в меню"), false) {
-                    *action = Action::Menu;
-                }
-                if big_button(ui, tr("Выйти из игры"), false) {
-                    *action = Action::Quit;
-                }
-                ui.add_space(6.0);
-                ui.label(small(tr("Esc — продолжить")));
-            });
+    egui::Area::new(egui::Id::new("pause"))
+        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            frame()
+                .inner_margin(egui::Margin::symmetric(30, 24))
+                .show(ui, |ui| {
+                    ui.set_width(300.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new(tr("Пауза"))
+                                .size(30.0)
+                                .strong()
+                                .color(TXT_BRIGHT),
+                        );
+                        ui.add_space(10.0);
+                        if big_button(ui, tr("Продолжить"), true) {
+                            *action = Action::Resume;
+                        }
+                        if big_button(ui, tr("Настройки"), false) {
+                            *action = Action::Settings;
+                        }
+                        if big_button(ui, tr("Выйти в меню"), false) {
+                            *action = Action::Menu;
+                        }
+                        if big_button(ui, tr("Выйти из игры"), false) {
+                            *action = Action::Quit;
+                        }
+                        ui.add_space(6.0);
+                        ui.label(small(tr("Esc — продолжить")));
+                    });
+                });
         });
-    });
 }
 
-fn menu(ctx: &egui::Context, action: &mut Action, can_continue: bool, hud: &mut Hud, net: &mut Net) {
+fn menu(
+    ctx: &egui::Context,
+    action: &mut Action,
+    can_continue: bool,
+    hud: &mut Hud,
+    net: &mut Net,
+) {
     egui::Area::new(egui::Id::new("menu")).anchor(Align2::LEFT_CENTER, [64.0, 0.0]).show(ctx, |ui| {
         frame().inner_margin(egui::Margin::symmetric(26, 22)).show(ui, |ui| {
             ui.set_width(290.0);
@@ -659,7 +847,13 @@ fn menu(ctx: &egui::Context, action: &mut Action, can_continue: bool, hud: &mut 
 const TABS: [&str; 5] = ["Игра", "Звук", "Экран", "Язык", "Соцсети"];
 
 /// Ползунок настройки. Файл пишем, когда палец отпустили, а не каждый кадр перетаскивания.
-fn row_slider(ui: &mut egui::Ui, label: &'static str, v: &mut f32, range: std::ops::RangeInclusive<f32>, pct: bool) -> bool {
+fn row_slider(
+    ui: &mut egui::Ui,
+    label: &'static str,
+    v: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    pct: bool,
+) -> bool {
     let mut s = egui::Slider::new(v, range).text(tr(label));
     if pct {
         s = s.custom_formatter(|x, _| format!("{:.0}%", x * 100.0));
@@ -794,7 +988,11 @@ fn cost_txt((wood, steel): (f64, f64)) -> String {
     }
 }
 fn cost_short((wood, steel): (f64, f64)) -> String {
-    if steel > 0.0 { format!("{wood:.0}{} {steel:.0}{}", tr("д"), tr("с")) } else { format!("{wood:.0}{}", tr("д")) }
+    if steel > 0.0 {
+        format!("{wood:.0}{} {steel:.0}{}", tr("д"), tr("с"))
+    } else {
+        format!("{wood:.0}{}", tr("д"))
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -806,7 +1004,12 @@ fn gathering(ctx: &egui::Context, asm: &world::Assembly) {
     let topic = tr(world::folk::TOPICS[(asm.topic as usize).min(world::folk::TOPICS.len() - 1)]);
     card(ctx, "assembly", Align2::CENTER_TOP, [0.0, 98.0], |ui| {
         ui.set_max_width(420.0);
-        ui.label(RichText::new(trf("Сход · {0}", &[topic.to_string()])).size(15.0).strong().color(ACCENT));
+        ui.label(
+            RichText::new(trf("Сход · {0}", &[topic.to_string()]))
+                .size(15.0)
+                .strong()
+                .color(ACCENT),
+        );
         if asm.voting {
             let all = (asm.yes + asm.no).max(1) as f32;
             ui.horizontal(|ui| {
@@ -851,14 +1054,32 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
                     _ => tr("Амбар"),
                 };
                 let count = g.level_count(b);
-                ui.label(RichText::new(name).size(12.5).color(Color32::from_rgb(214, 224, 240)));
+                ui.label(
+                    RichText::new(name)
+                        .size(12.5)
+                        .color(Color32::from_rgb(214, 224, 240)),
+                );
                 ui.label(small(format!("×{} · {} {}", count, tr("ур."), lv)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let cost = g.lvl_cost(b);
                     let ok = lv < sim::MAX_LVL && afford(g, cost);
-                    let effect = if b < 6 { trf("+15% к выработке за уровень · следующий ур. {0}", &[(lv + 1).to_string()]) } else { trf("улучшение интерьера и наружного вида · следующий ур. {0}", &[(lv + 1).to_string()]) };
+                    let effect = if b < 6 {
+                        trf(
+                            "+15% к выработке за уровень · следующий ур. {0}",
+                            &[(lv + 1).to_string()],
+                        )
+                    } else {
+                        trf(
+                            "улучшение интерьера и наружного вида · следующий ур. {0}",
+                            &[(lv + 1).to_string()],
+                        )
+                    };
                     let tip = format!("{} · {}", effect, cost_txt(cost));
-                    if ui.add_enabled(ok, egui::Button::new("+").min_size(egui::vec2(22.0, 18.0))).on_hover_text(tip).clicked() {
+                    if ui
+                        .add_enabled(ok, egui::Button::new("+").min_size(egui::vec2(22.0, 18.0)))
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
                         cmds.push(Cmd::LevelUp(b));
                     }
                 });
@@ -870,26 +1091,66 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
             for b in 0..5 {
                 let w = g.work[b] as f64;
                 if w > 0.0 {
-                    ui.label(small(format!("{} +{:.1}{}", nm[b], w * g.per_worker(b), tr("/ч"))));
+                    ui.label(small(format!(
+                        "{} +{:.1}{}",
+                        nm[b],
+                        w * g.per_worker(b),
+                        tr("/ч")
+                    )));
                 }
             }
         });
-        ui.label(small(format!("{}: -{:.1} {} · {}: -{:.1}/{}", tr("Горит"), g.burn_per_hour(), tr("угля/ч"), tr("еда"), g.food_per_hour(), tr("ч"))));
+        ui.label(small(format!(
+            "{}: -{:.1} {} · {}: -{:.1}/{}",
+            tr("Горит"),
+            g.burn_per_hour(),
+            tr("угля/ч"),
+            tr("еда"),
+            g.food_per_hour(),
+            tr("ч")
+        )));
         ui.separator();
-        ui.label(small(format!("{} {}: {} {:.0}, {} {:.0}", tr("Население"), hud.live_pop, tr("больных"), g.sick, tr("погибло"), g.dead)));
-        let kids = hud.ages[0] + hud.ages[1] + hud.ages[2] + hud.ages[3];
         ui.label(small(format!(
-            "{} {} · {} {} · {} {}",
-            tr("дети"), kids,
-            tr("взрослые"), hud.ages[4],
-            tr("старики"), hud.ages[5]
+            "{} {:.0}: {} {:.0}, {} {:.0}",
+            tr("Население"),
+            g.total(),
+            tr("больных"),
+            g.sick,
+            tr("погибло"),
+            g.dead
         )));
-        ui.label(small(format!(
-            "{} {} · {} {}",
-            tr("работают"), hud.work_live,
-            tr("свободны"), hud.live_pop.saturating_sub(hud.sick_live + hud.work_live)
-        )));
-        ui.label(small(format!("{}: {}/8", tr("Пасхалки"), hud.eggs)));
+        ui.separator();
+        ui.label(small(tr("Верстак: технологии")));
+        for i in 0..3 {
+            let name = tr(["Оружейное дело", "Инструменты", "Архитектура"][i]);
+            if g.tech[i] {
+                ui.label(small(format!("{} · {}", name, tr("Изучено"))));
+                continue;
+            }
+            let prereq = g.tech_prereq(i);
+            let cost = g.tech_cost(i);
+            let effect = tr([
+                "+35% скорость ковки оружия",
+                "+15% к работе инструментами",
+                "-25% стоимость апгрейда зданий",
+            ][i]);
+            let ok = prereq && afford(g, cost);
+            let label = if prereq {
+                trf("Изучить {0} · {1}", &[name.to_string(), cost_short(cost)])
+            } else {
+                tr("Нужна предыдущая технология").to_string()
+            };
+            if ui
+                .add_enabled(
+                    ok,
+                    egui::Button::new(label).min_size(egui::vec2(168.0, 18.0)),
+                )
+                .on_hover_text(effect)
+                .clicked()
+            {
+                cmds.push(Cmd::Tech(i));
+            }
+        }
         let cost = g.wall_cost();
         let ok = g.walls < 16 && afford(g, cost);
         let tip = trf(
@@ -902,7 +1163,13 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
             ],
         );
         if ui
-            .add_enabled(ok, egui::Button::new(trf("Укрепить · {0} ({1}/16)", &[cost_short(cost), g.walls.to_string()])))
+            .add_enabled(
+                ok,
+                egui::Button::new(trf(
+                    "Укрепить · {0} ({1}/16)",
+                    &[cost_short(cost), g.walls.to_string()],
+                )),
+            )
             .on_hover_text(tip)
             .clicked()
         {
@@ -915,7 +1182,13 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
             &[],
         );
         if ui
-            .add_enabled(wup_ok, egui::Button::new(trf("Улучшить стену · {0} (ур. {1}/5)", &[cost_short(wup), g.wall_lvl.to_string()])))
+            .add_enabled(
+                wup_ok,
+                egui::Button::new(trf(
+                    "Улучшить стену · {0} (ур. {1}/5)",
+                    &[cost_short(wup), g.wall_lvl.to_string()],
+                )),
+            )
             .on_hover_text(wup_tip)
             .clicked()
         {
@@ -928,13 +1201,29 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
             &[format!("{:.1}", sim::FIRE_WARM)],
         );
         if ui
-            .add_enabled(fok, egui::Button::new(trf("Костёр · {0} ({1}/{2})", &[cost_short(sim::FIRE_COST), fired.to_string(), sim::FIRE_SLOTS.to_string()])))
+            .add_enabled(
+                fok,
+                egui::Button::new(trf(
+                    "Костёр · {0} ({1}/{2})",
+                    &[
+                        cost_short(sim::FIRE_COST),
+                        fired.to_string(),
+                        sim::FIRE_SLOTS.to_string(),
+                    ],
+                )),
+            )
             .on_hover_text(ftip)
             .clicked()
         {
             cmds.push(Cmd::Fire);
         }
-        ui.label(small(format!("{} {:.0} · {}: {}", tr("Налёт: сила"), g.next_raid_force(), tr("оружие мастерской"), g.arms)));
+        ui.label(small(format!(
+            "{} {:.0} · {}: {}",
+            tr("Налёт: сила"),
+            g.next_raid_force(),
+            tr("оружие мастерской"),
+            g.arms
+        )));
     });
 }
 
@@ -958,17 +1247,47 @@ fn scout_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
         }
         if g.exploring() {
             let p = (1.0 - g.exp_t / g.exp_dur.max(0.01)) as f32;
-            ui.add(egui::ProgressBar::new(p.clamp(0.0, 1.0)).fill(Color32::from_rgb(130, 176, 228)).desired_height(8.0));
+            ui.add(
+                egui::ProgressBar::new(p.clamp(0.0, 1.0))
+                    .fill(Color32::from_rgb(130, 176, 228))
+                    .desired_height(8.0),
+            );
             let what = if g.exp_loc < 0 {
                 tr("ищут новые места").to_string()
             } else {
-                trf("идут в «{0}»", &[tr(sim::LOCS[(g.exp_loc as usize).min(sim::LOC_COUNT - 1)].name).to_string()])
+                trf(
+                    "идут в «{0}»",
+                    &[
+                        tr(sim::LOCS[(g.exp_loc as usize).min(sim::LOC_COUNT - 1)].name)
+                            .to_string(),
+                    ],
+                )
             };
-            ui.label(small(format!("{}: {what}, {} {:.0} {}", tr("Отряд в пути"), tr("ещё"), g.exp_t.ceil(), tr("ч"))));
+            ui.label(small(format!(
+                "{}: {what}, {} {:.0} {}",
+                tr("Отряд в пути"),
+                tr("ещё"),
+                g.exp_t.ceil(),
+                tr("ч")
+            )));
         } else {
-            ui.label(small(format!("{}: {} / {}", tr("Открыто мест"), g.known_count(), sim::LOC_COUNT)));
+            ui.label(small(format!(
+                "{}: {} / {}",
+                tr("Открыто мест"),
+                g.known_count(),
+                sim::LOC_COUNT
+            )));
             let can = g.res[2] >= sim::EXPLORE_FOOD && (g.known_count() as usize) < sim::LOC_COUNT;
-            if ui.add_enabled(can, egui::Button::new(trf("Разведать неизвестное · {0} еды", &[format!("{:.0}", sim::EXPLORE_FOOD)]))).clicked() {
+            if ui
+                .add_enabled(
+                    can,
+                    egui::Button::new(trf(
+                        "Разведать неизвестное · {0} еды",
+                        &[format!("{:.0}", sim::EXPLORE_FOOD)],
+                    )),
+                )
+                .clicked()
+            {
                 cmds.push(Cmd::Explore(-1));
             }
         }
@@ -1012,7 +1331,11 @@ fn map_n(a: i32, b: i32) -> f32 {
 }
 
 fn tri(p: &egui::Painter, pts: [egui::Pos2; 3], col: Color32) {
-    p.add(egui::Shape::convex_polygon(pts.to_vec(), col, egui::Stroke::NONE));
+    p.add(egui::Shape::convex_polygon(
+        pts.to_vec(),
+        col,
+        egui::Stroke::NONE,
+    ));
 }
 
 /// Значок места: у каждого типа свой силуэт, чтобы карту читали без подписей.
@@ -1020,49 +1343,133 @@ fn loc_glyph(p: &egui::Painter, at: egui::Pos2, kind: u8, col: Color32) {
     let ink = Color32::from_rgb(8, 13, 23);
     let st = egui::Stroke::new(1.15, ink);
     p.circle_filled(at, 7.4, col);
-    p.circle_stroke(at, 7.4, egui::Stroke::new(1.1, Color32::from_rgb(8, 12, 20)));
+    p.circle_stroke(
+        at,
+        7.4,
+        egui::Stroke::new(1.1, Color32::from_rgb(8, 12, 20)),
+    );
     match kind {
         0 => {
             // вода: две волны
             for k in [-1.0f32, 1.0] {
                 let y = at.y + k * 1.9;
-                p.line_segment([egui::pos2(at.x - 4.4, y + 1.0), egui::pos2(at.x - 1.5, y - 1.0)], st);
-                p.line_segment([egui::pos2(at.x - 1.5, y - 1.0), egui::pos2(at.x + 1.5, y + 1.0)], st);
-                p.line_segment([egui::pos2(at.x + 1.5, y + 1.0), egui::pos2(at.x + 4.4, y - 1.0)], st);
+                p.line_segment(
+                    [
+                        egui::pos2(at.x - 4.4, y + 1.0),
+                        egui::pos2(at.x - 1.5, y - 1.0),
+                    ],
+                    st,
+                );
+                p.line_segment(
+                    [
+                        egui::pos2(at.x - 1.5, y - 1.0),
+                        egui::pos2(at.x + 1.5, y + 1.0),
+                    ],
+                    st,
+                );
+                p.line_segment(
+                    [
+                        egui::pos2(at.x + 1.5, y + 1.0),
+                        egui::pos2(at.x + 4.4, y - 1.0),
+                    ],
+                    st,
+                );
             }
         }
         1 => {
             // рудник: гора с выработкой
-            tri(p, [egui::pos2(at.x - 4.6, at.y + 3.6), egui::pos2(at.x, at.y - 4.4), egui::pos2(at.x + 4.6, at.y + 3.6)], ink);
-            tri(p, [egui::pos2(at.x - 1.2, at.y + 3.6), egui::pos2(at.x + 0.4, at.y - 0.6), egui::pos2(at.x + 2.4, at.y + 3.6)], col);
+            tri(
+                p,
+                [
+                    egui::pos2(at.x - 4.6, at.y + 3.6),
+                    egui::pos2(at.x, at.y - 4.4),
+                    egui::pos2(at.x + 4.6, at.y + 3.6),
+                ],
+                ink,
+            );
+            tri(
+                p,
+                [
+                    egui::pos2(at.x - 1.2, at.y + 3.6),
+                    egui::pos2(at.x + 0.4, at.y - 0.6),
+                    egui::pos2(at.x + 2.4, at.y + 3.6),
+                ],
+                col,
+            );
         }
         2 => {
             // рыба: тело и хвост
             p.circle_filled(at + egui::vec2(-1.2, 0.0), 2.9, ink);
-            tri(p, [egui::pos2(at.x + 1.4, at.y), egui::pos2(at.x + 5.0, at.y - 2.8), egui::pos2(at.x + 5.0, at.y + 2.8)], ink);
+            tri(
+                p,
+                [
+                    egui::pos2(at.x + 1.4, at.y),
+                    egui::pos2(at.x + 5.0, at.y - 2.8),
+                    egui::pos2(at.x + 5.0, at.y + 2.8),
+                ],
+                ink,
+            );
         }
         3 => {
             // стан: шатёр с входом
-            tri(p, [egui::pos2(at.x - 4.8, at.y + 3.8), egui::pos2(at.x, at.y - 4.6), egui::pos2(at.x + 4.8, at.y + 3.8)], ink);
-            tri(p, [egui::pos2(at.x - 1.1, at.y + 3.8), egui::pos2(at.x, at.y - 0.4), egui::pos2(at.x + 1.1, at.y + 3.8)], col);
+            tri(
+                p,
+                [
+                    egui::pos2(at.x - 4.8, at.y + 3.8),
+                    egui::pos2(at.x, at.y - 4.6),
+                    egui::pos2(at.x + 4.8, at.y + 3.8),
+                ],
+                ink,
+            );
+            tri(
+                p,
+                [
+                    egui::pos2(at.x - 1.1, at.y + 3.8),
+                    egui::pos2(at.x, at.y - 0.4),
+                    egui::pos2(at.x + 1.1, at.y + 3.8),
+                ],
+                col,
+            );
         }
         4 => {
             // бор: ёлка в три яруса
             for (k, w) in [4.6f32, 3.4, 2.2].iter().enumerate() {
                 let y = at.y + 3.4 - k as f32 * 2.6;
-                tri(p, [egui::pos2(at.x - w, y), egui::pos2(at.x, y - 3.4), egui::pos2(at.x + w, y)], ink);
+                tri(
+                    p,
+                    [
+                        egui::pos2(at.x - w, y),
+                        egui::pos2(at.x, y - 3.4),
+                        egui::pos2(at.x + w, y),
+                    ],
+                    ink,
+                );
             }
         }
         5 => {
             // пещера: арка входа
             p.circle_filled(at + egui::vec2(0.0, 1.2), 3.6, ink);
-            p.rect_filled(egui::Rect::from_min_size(egui::pos2(at.x - 3.6, at.y + 1.2), egui::vec2(7.2, 3.4)), 0.0, col);
-            p.line_segment([egui::pos2(at.x - 4.8, at.y + 4.6), egui::pos2(at.x + 4.8, at.y + 4.6)], st);
+            p.rect_filled(
+                egui::Rect::from_min_size(egui::pos2(at.x - 3.6, at.y + 1.2), egui::vec2(7.2, 3.4)),
+                0.0,
+                col,
+            );
+            p.line_segment(
+                [
+                    egui::pos2(at.x - 4.8, at.y + 4.6),
+                    egui::pos2(at.x + 4.8, at.y + 4.6),
+                ],
+                st,
+            );
         }
         _ => {
             // подземелье: череп
             p.circle_filled(at + egui::vec2(0.0, -1.2), 3.2, ink);
-            p.rect_filled(egui::Rect::from_min_size(egui::pos2(at.x - 2.0, at.y + 1.2), egui::vec2(4.0, 2.6)), 1.0, ink);
+            p.rect_filled(
+                egui::Rect::from_min_size(egui::pos2(at.x - 2.0, at.y + 1.2), egui::vec2(4.0, 2.6)),
+                1.0,
+                ink,
+            );
             p.circle_filled(at + egui::vec2(-1.3, -1.6), 1.0, col);
             p.circle_filled(at + egui::vec2(1.3, -1.6), 1.0, col);
         }
@@ -1080,7 +1487,10 @@ fn trail(p: &egui::Painter, a: egui::Pos2, b: egui::Pos2, col: Color32) {
     let step = 9.0;
     let mut t = 5.0;
     while t < len - 4.0 {
-        p.line_segment([a + u * t, a + u * (t + 4.2).min(len - 4.0)], egui::Stroke::new(1.1, col));
+        p.line_segment(
+            [a + u * t, a + u * (t + 4.2).min(len - 4.0)],
+            egui::Stroke::new(1.1, col),
+        );
         t += step;
     }
 }
@@ -1446,12 +1856,16 @@ fn play(
     // --- верхняя капсула: время, температура, запасы, скорость ---
     rects[0] = card(ctx, "top", Align2::CENTER_TOP, [0.0, 8.0], |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{} {}/{}", tr("День"), g.day(), WIN_DAY as u32)).strong());
+            ui.label(
+                RichText::new(format!("{} {}/{}", tr("День"), g.day(), WIN_DAY as u32)).strong(),
+            );
             ui.label(small(format!("{:02}:00", (g.hour % 24.0) as u32)));
             ui.separator();
-            ui.colored_label(tcol(g.t_out), format!("{:.0}°", g.t_out)).on_hover_text(tr("Температура снаружи"));
+            ui.colored_label(tcol(g.t_out), format!("{:.0}°", g.t_out))
+                .on_hover_text(tr("Температура снаружи"));
             ui.label(small("→"));
-            ui.colored_label(tcol(g.t_in), format!("{:.0}°", g.t_in)).on_hover_text(tr("Температура в городе"));
+            ui.colored_label(tcol(g.t_in), format!("{:.0}°", g.t_in))
+                .on_hover_text(tr("Температура в городе"));
             ui.separator();
             for i in 0..RES.len() {
                 res_icon(ui, i);
@@ -1463,7 +1877,10 @@ fn play(
                 } else {
                     format!("{:.0}", g.res[i])
                 };
-                let mut tip = trf("{0}: склад держит до {1}, всё сверх — добыча впустую", &[tr(RES[i]).to_string(), format!("{cap:.0}")]);
+                let mut tip = trf(
+                    "{0}: склад держит до {1}, всё сверх — добыча впустую",
+                    &[tr(RES[i]).to_string(), format!("{cap:.0}")],
+                );
                 if full {
                     tip.push_str(&format!("\n{}", tr("Склад полон: добыча уходит впустую")));
                 }
@@ -1480,11 +1897,21 @@ fn play(
                             let h = g.res[i] / per_h;
                             if h < 48.0 {
                                 let col = if h < 12.0 { STATE_BAD } else { STATE_WARN };
-                                ui.label(RichText::new(format!("{h:.0}{}", tr("ч"))).size(FONT_MD).color(col));
+                                ui.label(
+                                    RichText::new(format!("{h:.0}{}", tr("ч")))
+                                        .size(FONT_MD)
+                                        .color(col),
+                                );
                             }
                         }
                     });
-                    meter(ui, 52.0, 4.0, (g.res[i] / cap) as f32, if full { STATE_BAD } else { RES_COL[i] });
+                    meter(
+                        ui,
+                        52.0,
+                        4.0,
+                        (g.res[i] / cap) as f32,
+                        if full { STATE_BAD } else { RES_COL[i] },
+                    );
                 })
                 .response
                 .on_hover_text(tip);
@@ -1499,10 +1926,18 @@ fn play(
                 }
             });
             ui.separator();
-            if ui.selectable_label(hud.show_manage, tr("Управление")).on_hover_text("Tab").clicked() {
+            if ui
+                .selectable_label(hud.show_manage, tr("Управление"))
+                .on_hover_text("Tab")
+                .clicked()
+            {
                 hud.show_manage = !hud.show_manage;
             }
-            if ui.selectable_label(hud.show_stats, tr("База")).on_hover_text(tr("Статистика базы и уровни построек · N")).clicked() {
+            if ui
+                .selectable_label(hud.show_stats, tr("База"))
+                .on_hover_text(tr("Статистика базы и уровни построек · N"))
+                .clicked()
+            {
                 hud.show_stats = !hud.show_stats;
             }
             if ui.button(tr("Настройки")).on_hover_text("F1").clicked() {
@@ -1522,9 +1957,12 @@ fn play(
     rects[1] = card(ctx, "city", Align2::LEFT_TOP, [10.0, 62.0], |ui| {
         ui.set_width(196.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{}: {}", tr("Людей"), hud.live_pop)).strong());
-            if hud.sick_live > 0 {
-                ui.colored_label(Color32::from_rgb(190, 220, 120), format!("{} {}", tr("больных"), hud.sick_live));
+            ui.label(RichText::new(format!("{}: {:.0}", tr("Людей"), total)).strong());
+            if g.sick >= 1.0 {
+                ui.colored_label(
+                    Color32::from_rgb(190, 220, 120),
+                    format!("{} {:.0}", tr("больных"), g.sick),
+                );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if fold_btn(ui, hud.fold_city).clicked() {
@@ -1537,7 +1975,12 @@ fn play(
         }
         let snow = crate::world::layer::depth_at(g.hour / 24.0);
         if snow > 0.05 {
-            ui.label(small(format!("{} {:.0} {}", tr("Снег"), snow * 100.0, tr("см"))));
+            ui.label(small(format!(
+                "{} {:.0} {}",
+                tr("Снег"),
+                snow * 100.0,
+                tr("см")
+            )));
         }
         // полосы настроения: значение важно видеть числом, а не только длиной
         for (name, v, col) in [
@@ -1553,15 +1996,30 @@ fn play(
             });
         }
         let warn = if !g.lit {
-            Some((tr("Генератор холоден: огонь не разведён"), Color32::from_rgb(244, 128, 120)))
+            Some((
+                tr("Генератор холоден: огонь не разведён"),
+                Color32::from_rgb(244, 128, 120),
+            ))
         } else if g.starving {
-            Some((tr("Голод: еда закончилась"), Color32::from_rgb(244, 128, 120)))
+            Some((
+                tr("Голод: еда закончилась"),
+                Color32::from_rgb(244, 128, 120),
+            ))
         } else if g.heat > 0 && !g.fuel_ok {
-            Some((tr("Генератор встал: нет угля"), Color32::from_rgb(244, 128, 120)))
+            Some((
+                tr("Генератор встал: нет угля"),
+                Color32::from_rgb(244, 128, 120),
+            ))
         } else {
             match g.cold_level() {
-                1 => Some((tr("Холодно: растёт число больных"), Color32::from_rgb(240, 214, 100))),
-                2 => Some((tr("Лютый мороз: люди гибнут"), Color32::from_rgb(244, 128, 120))),
+                1 => Some((
+                    tr("Холодно: растёт число больных"),
+                    Color32::from_rgb(240, 214, 100),
+                )),
+                2 => Some((
+                    tr("Лютый мороз: люди гибнут"),
+                    Color32::from_rgb(244, 128, 120),
+                )),
                 _ => None,
             }
         };
@@ -1575,12 +2033,19 @@ fn play(
                 let names = [tr("Выкл"), tr("Обыч."), tr("Усил."), tr("Макс.")];
                 for l in 0..4 {
                     let burn = sim::HEAT_BURN[l] * (0.5 + total / 90.0);
-                    let tip = trf("{0}: +{1}°C, {2} угля/ч", &[
-                        HEAT_NAMES[l].to_string(),
-                        format!("{:.0}", HEAT_BONUS[l]),
-                        format!("{:.1}", burn),
-                    ]);
-                    if ui.selectable_label(g.heat == l, names[l]).on_hover_text(tip).clicked() {
+                    let tip = trf(
+                        "{0}: +{1}°C, {2} угля/ч",
+                        &[
+                            HEAT_NAMES[l].to_string(),
+                            format!("{:.0}", HEAT_BONUS[l]),
+                            format!("{:.1}", burn),
+                        ],
+                    );
+                    if ui
+                        .selectable_label(g.heat == l, names[l])
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
                         cmds.push(Cmd::Heat(l));
                     }
                 }
@@ -1590,242 +2055,365 @@ fn play(
             let can = g.can_ignite();
             let b = ui.add_enabled(
                 can,
-                egui::Button::new(RichText::new(trf("Развести огонь · {0} дер.", &[format!("{:.0}", sim::IGNITE_WOOD)])).strong())
-                    .fill(Color32::from_rgb(196, 112, 48)),
+                egui::Button::new(
+                    RichText::new(trf(
+                        "Развести огонь · {0} дер.",
+                        &[format!("{:.0}", sim::IGNITE_WOOD)],
+                    ))
+                    .strong(),
+                )
+                .fill(Color32::from_rgb(196, 112, 48)),
             );
             if b.clicked() {
                 cmds.push(Cmd::Ignite);
             }
             if !can {
-                ui.label(small(trf("Нужно {0} дерева", &[format!("{:.0}", sim::IGNITE_WOOD)])));
+                ui.label(small(trf(
+                    "Нужно {0} дерева",
+                    &[format!("{:.0}", sim::IGNITE_WOOD)],
+                )));
             }
         }
     });
 
     // --- справа: рабочие, развитие, законы (по желанию) ---
     if hud.show_manage && !hud.show_map {
-        rects[2] = card(ctx, "manage", Align2::RIGHT_TOP, [10.0, 62.0], |ui| {
-            ui.set_width(274.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tr("Рабочие")).color(TXT_SOFT));
-                ui.label(RichText::new(g.idle().to_string()).strong().color(if g.idle() == 0 { STATE_WARN } else { TXT_BRIGHT }));
-                ui.label(small(tr("свободно")));
-                if ui.button(tr("Авто")).on_hover_text(tr("Распределить рабочих автоматически")).clicked() {
-                    cmds.push(Cmd::Auto);
-                }
-            });
-            if g.up[1] {
-                ui.label(small(tr("Диспетчерская раздаёт работу сама.")));
-            }
-            let out = [0usize, 1, 2, 2, 3];
-            egui::Grid::new("workers").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
-                let shift = ui.input(|i| i.modifiers.shift);
-                let step = if shift { 5 } else { 1 };
-                for b in 0..6 {
-                    if g.count[b] == 0 {
-                        continue;
-                    }
-                    // название — отдельной ячейкой: в vertical() внутри Grid egui переносит
-                    // текст по ширине соседней полоски, и слово рвётся на «Лесопил/ка»
-                    ui.label(RichText::new(format!("{} ×{}", tr(SHORT[b]), g.count[b])).size(FONT_MD));
-                    ui.horizontal(|ui| {
-                        if ui.small_button("−").on_hover_text(tr("Shift — по 5")).clicked() {
-                            cmds.push(Cmd::Assign(b, -step));
-                        }
-                        if ui.small_button("+").on_hover_text(tr("Shift — по 5")).clicked() {
-                            cmds.push(Cmd::Assign(b, step));
-                        }
-                    });
-                    if b < 5 {
-                        ui.label(small(format!("{:+.1}{}", g.work[b] as f64 * g.per_worker(b), tr("/ч"))));
-                    } else {
-                        ui.label("");
-                    }
-                    // полоска занята по цветам ресурса: видно, какая стройка недобита
-                    let room_slots = (CAP * g.count[b]) as f32;
-                    meter(ui, 52.0, 3.0, g.work[b] as f32 / room_slots, RES_COL[out[b.min(4)]])
-                        .on_hover_text(trf("Рабочих {0}/{1}", &[g.work[b].to_string(), (CAP * g.count[b]).to_string()]));
-                    ui.end_row();
-                }
-            });
-            ui.add_space(2.0);
-            egui::CollapsingHeader::new(tr("Развитие")).default_open(false).show(ui, |ui| {
-                let c = g.insul_cost();
+        rects[2] =
+            card(ctx, "manage", Align2::RIGHT_TOP, [10.0, 62.0], |ui| {
+                ui.set_width(274.0);
                 ui.horizontal(|ui| {
-                    ui.label(trf("Утепление {0}/8", &[g.insul.to_string()]));
-                    if g.insul < 8 && ui.add_enabled(afford(g, c), egui::Button::new(cost_txt(c))).on_hover_text(tr("+4°C и новые участки на уровнях 1, 3, 5")).clicked() {
-                        cmds.push(Cmd::Insulate);
+                    ui.label(RichText::new(tr("Рабочие")).color(TXT_SOFT));
+                    ui.label(RichText::new(g.idle().to_string()).strong().color(
+                        if g.idle() == 0 {
+                            STATE_WARN
+                        } else {
+                            TXT_BRIGHT
+                        },
+                    ));
+                    ui.label(small(tr("свободно")));
+                    if ui
+                        .button(tr("Авто"))
+                        .on_hover_text(tr("Распределить рабочих автоматически"))
+                        .clicked()
+                    {
+                        cmds.push(Cmd::Auto);
                     }
                 });
-                for (i, (name, wood, steel)) in UPGRADES.iter().enumerate() {
-                    if g.up[i] {
-                        ui.colored_label(Color32::LIGHT_GREEN, format!("✔ {}", name.split(':').next().unwrap_or(name)));
-                    } else {
+                if g.up[1] {
+                    ui.label(small(tr("Диспетчерская раздаёт работу сама.")));
+                }
+                let out = [0usize, 1, 2, 2, 3];
+                egui::Grid::new("workers")
+                    .num_columns(4)
+                    .spacing([8.0, 4.0])
+                    .show(ui, |ui| {
+                        let shift = ui.input(|i| i.modifiers.shift);
+                        let step = if shift { 5 } else { 1 };
+                        for b in 0..6 {
+                            if g.count[b] == 0 {
+                                continue;
+                            }
+                            // название — отдельной ячейкой: в vertical() внутри Grid egui переносит
+                            // текст по ширине соседней полоски, и слово рвётся на «Лесопил/ка»
+                            ui.label(
+                                RichText::new(format!("{} ×{}", tr(SHORT[b]), g.count[b]))
+                                    .size(FONT_MD),
+                            );
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .small_button("−")
+                                    .on_hover_text(tr("Shift — по 5"))
+                                    .clicked()
+                                {
+                                    cmds.push(Cmd::Assign(b, -step));
+                                }
+                                if ui
+                                    .small_button("+")
+                                    .on_hover_text(tr("Shift — по 5"))
+                                    .clicked()
+                                {
+                                    cmds.push(Cmd::Assign(b, step));
+                                }
+                            });
+                            if b < 5 {
+                                ui.label(small(format!(
+                                    "{:+.1}{}",
+                                    g.work[b] as f64 * g.per_worker(b),
+                                    tr("/ч")
+                                )));
+                            } else {
+                                ui.label("");
+                            }
+                            // полоска занята по цветам ресурса: видно, какая стройка недобита
+                            let room_slots = (CAP * g.count[b]) as f32;
+                            meter(
+                                ui,
+                                52.0,
+                                3.0,
+                                g.work[b] as f32 / room_slots,
+                                RES_COL[out[b.min(4)]],
+                            )
+                            .on_hover_text(trf(
+                                "Рабочих {0}/{1}",
+                                &[g.work[b].to_string(), (CAP * g.count[b]).to_string()],
+                            ));
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(2.0);
+                egui::CollapsingHeader::new(tr("Развитие"))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        let c = g.insul_cost();
                         ui.horizontal(|ui| {
-                            ui.label(name.split(':').next().unwrap_or(name));
-                            if ui.add_enabled(afford(g, (*wood, *steel)), egui::Button::new(cost_txt((*wood, *steel)))).on_hover_text(*name).clicked() {
-                                cmds.push(Cmd::Upgrade(i));
+                            ui.label(trf("Утепление {0}/8", &[g.insul.to_string()]));
+                            if g.insul < 8
+                                && ui
+                                    .add_enabled(afford(g, c), egui::Button::new(cost_txt(c)))
+                                    .on_hover_text(tr("+4°C и новые участки на уровнях 1, 3, 5"))
+                                    .clicked()
+                            {
+                                cmds.push(Cmd::Insulate);
                             }
                         });
-                    }
-                }
+                        for (i, (name, wood, steel)) in UPGRADES.iter().enumerate() {
+                            if g.up[i] {
+                                ui.colored_label(
+                                    Color32::LIGHT_GREEN,
+                                    format!("✔ {}", name.split(':').next().unwrap_or(name)),
+                                );
+                            } else {
+                                ui.horizontal(|ui| {
+                                    ui.label(name.split(':').next().unwrap_or(name));
+                                    if ui
+                                        .add_enabled(
+                                            afford(g, (*wood, *steel)),
+                                            egui::Button::new(cost_txt((*wood, *steel))),
+                                        )
+                                        .on_hover_text(*name)
+                                        .clicked()
+                                    {
+                                        cmds.push(Cmd::Upgrade(i));
+                                    }
+                                });
+                            }
+                        }
+                    });
+                egui::CollapsingHeader::new(tr("Законы"))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        let mut v = g.overtime;
+                        if ui
+                            .checkbox(&mut v, tr("Сверхурочные"))
+                            .on_hover_text(tr("+25% выработки, больше болезней"))
+                            .changed()
+                        {
+                            cmds.push(Cmd::Overtime);
+                        }
+                        let mut v = g.soup;
+                        if ui
+                            .checkbox(&mut v, tr("Жидкая похлёбка"))
+                            .on_hover_text(tr("Еды на 40% меньше уходит, падает настроение"))
+                            .changed()
+                        {
+                            cmds.push(Cmd::Soup);
+                        }
+                    });
             });
-            egui::CollapsingHeader::new(tr("Законы")).default_open(false).show(ui, |ui| {
-                let mut v = g.overtime;
-                if ui.checkbox(&mut v, tr("Сверхурочные")).on_hover_text(tr("+25% выработки, больше болезней")).changed() {
-                    cmds.push(Cmd::Overtime);
-                }
-                let mut v = g.soup;
-                if ui.checkbox(&mut v, tr("Жидкая похлёбка")).on_hover_text(tr("Еды на 40% меньше уходит, падает настроение")).changed() {
-                    cmds.push(Cmd::Soup);
-                }
-            });
-        });
     }
 
     // --- снизу: постройки ---
     // Режим карты — модальное окно: ряд построек уезжает под неё, поэтому прячем его,
     // как и панель «Управление».
     if !hud.show_map {
-    rects[3] = card(ctx, "build", Align2::CENTER_BOTTOM, [0.0, -10.0], |ui| {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(tr("Постройки")).strong().color(ACCENT));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if fold_btn(ui, hud.fold_build).clicked() {
-                    hud.fold_build = !hud.fold_build;
-                }
+        rects[3] = card(ctx, "build", Align2::CENTER_BOTTOM, [0.0, -10.0], |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr("Постройки")).strong().color(ACCENT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if fold_btn(ui, hud.fold_build).clicked() {
+                        hud.fold_build = !hud.fold_build;
+                    }
+                });
             });
-        });
-        if hud.fold_build {
-            return;
-        }
-        ui.horizontal(|ui| {
-            let list = [
-                (Kind::B(0), "Q"), (Kind::B(1), "W"), (Kind::B(2), "E"), (Kind::B(3), "R"),
-                (Kind::B(4), "T"), (Kind::B(5), "Y"), (Kind::Chapel, "U"),
-                (Kind::Store, "I"), (Kind::Barn, "O"),
-            ];
-            let room = g.used() < g.capacity();
-            for (k, key) in list {
-                let built = match k {
-                    Kind::Store => g.stores >= sim::MAX_STORES,
-                    Kind::Barn => g.barns >= sim::MAX_BARNS,
-                    Kind::Chapel => g.chapel >= 3,
-                    _ => false,
-                };
-                let cost = world::kind_cost(g, k);
-                let ok = room && afford(g, cost) && !built;
-                let [r, gr, b] = world::kind_rgb(k);
-                let col = if ok { Color32::WHITE } else { Color32::from_rgb(130, 138, 152) };
-                let name = world::kind_name(k);
-                let short = match k {
-                    Kind::B(i) => tr(SHORT[i]),
-                    Kind::Chapel => tr("Часовня"),
-                    Kind::Store => tr("Склад"),
-                    Kind::Barn => tr("Амбар"),
-                };
-                // кнопка читается за кадр: горячая клавиша, название, и цена своим цветом
-                let hint = if built {
-                    tr("достроено")
-                } else if !room {
-                    tr("нет места")
-                } else if !afford(g, cost) {
-                    tr("не хватает")
-                } else {
-                    ""
-                };
-                let hcol = if hint.is_empty() {
-                    TXT_SOFT
-                } else if built || !room {
-                    TXT_FAINT
-                } else {
-                    STATE_DISCORD
-                };
-                let mut job = egui::text::LayoutJob::default();
-                let fmt = |size: f32, color: Color32| egui::text::TextFormat {
-                    font_id: egui::FontId::proportional(size),
-                    color,
-                    ..Default::default()
-                };
-                job.append(key, 0.0, fmt(10.0, if ok { ACCENT } else { TXT_FAINT }));
-                job.append(" ", 0.0, fmt(12.5, col));
-                job.append(short, 0.0, fmt(12.5, col));
-                job.append("\n", 0.0, fmt(10.0, col));
-                if hint.is_empty() {
-                    let price = cost_short(cost);
-                    job.append(&price, 0.0, fmt(10.0, if ok { TXT_SOFT } else { TXT_FAINT }));
-                } else {
-                    job.append(hint, 0.0, fmt(10.0, hcol));
-                }
-                let resp = ui
-                    .add(
+            if hud.fold_build {
+                return;
+            }
+            ui.horizontal(|ui| {
+                let list = [
+                    (Kind::B(0), "Q"),
+                    (Kind::B(1), "W"),
+                    (Kind::B(2), "E"),
+                    (Kind::B(3), "R"),
+                    (Kind::B(4), "T"),
+                    (Kind::B(5), "Y"),
+                    (Kind::Chapel, "U"),
+                    (Kind::Store, "I"),
+                    (Kind::Barn, "O"),
+                ];
+                let room = g.used() < g.capacity();
+                for (k, key) in list {
+                    let built = match k {
+                        Kind::Store => g.stores >= sim::MAX_STORES,
+                        Kind::Barn => g.barns >= sim::MAX_BARNS,
+                        Kind::Chapel => g.chapel >= 3,
+                        _ => false,
+                    };
+                    let cost = world::kind_cost(g, k);
+                    let ok = room && afford(g, cost) && !built;
+                    let [r, gr, b] = world::kind_rgb(k);
+                    let col = if ok {
+                        Color32::WHITE
+                    } else {
+                        Color32::from_rgb(130, 138, 152)
+                    };
+                    let name = world::kind_name(k);
+                    let short = match k {
+                        Kind::B(i) => tr(SHORT[i]),
+                        Kind::Chapel => tr("Часовня"),
+                        Kind::Store => tr("Склад"),
+                        Kind::Barn => tr("Амбар"),
+                    };
+                    // кнопка читается за кадр: горячая клавиша, название, и цена своим цветом
+                    let hint = if built {
+                        tr("достроено")
+                    } else if !room {
+                        tr("нет места")
+                    } else if !afford(g, cost) {
+                        tr("не хватает")
+                    } else {
+                        ""
+                    };
+                    let hcol = if hint.is_empty() {
+                        TXT_SOFT
+                    } else if built || !room {
+                        TXT_FAINT
+                    } else {
+                        STATE_DISCORD
+                    };
+                    let mut job = egui::text::LayoutJob::default();
+                    let fmt = |size: f32, color: Color32| egui::text::TextFormat {
+                        font_id: egui::FontId::proportional(size),
+                        color,
+                        ..Default::default()
+                    };
+                    job.append(key, 0.0, fmt(10.0, if ok { ACCENT } else { TXT_FAINT }));
+                    job.append(" ", 0.0, fmt(12.5, col));
+                    job.append(short, 0.0, fmt(12.5, col));
+                    job.append("\n", 0.0, fmt(10.0, col));
+                    if hint.is_empty() {
+                        let price = cost_short(cost);
+                        job.append(
+                            &price,
+                            0.0,
+                            fmt(10.0, if ok { TXT_SOFT } else { TXT_FAINT }),
+                        );
+                    } else {
+                        job.append(hint, 0.0, fmt(10.0, hcol));
+                    }
+                    let resp = ui.add(
                         egui::Button::new(job)
                             .selected(*selected == Some(k))
-                            .stroke(egui::Stroke::new(if ok { RULE } else { HAIR }, Color32::from_rgb(r, gr, b)))
+                            .stroke(egui::Stroke::new(
+                                if ok { RULE } else { HAIR },
+                                Color32::from_rgb(r, gr, b),
+                            ))
                             .min_size(egui::vec2(72.0, 42.0)),
                     );
-                if resp.clicked() {
-                    *selected = if *selected == Some(k) { None } else { Some(k) };
-                }
-                let tip = match k {
-                    Kind::B(b) => format!("[{key}] {name}\n{}\n{}", tr(BLD_INFO[b]), trf("Стоимость: {0}", &[cost_txt(cost)])),
-                    Kind::Chapel => format!("[{key}] {name}\n{}\n{}", tr("даёт надежду"), trf("Стоимость: {0}", &[cost_txt(cost)])),
-                    Kind::Store => {
-                        let mut tip = format!("[{key}] {name}\n");
-                        for i in 0..RES.len() {
-                            tip.push_str(&trf(
-                                "{0}: до {1} → до {2}",
-                                &[
-                                    tr(RES[i]).to_string(),
-                                    format!("{:.0}", g.cap(i)),
-                                    format!("{:.0}", g.cap(i) + sim::STORE_GAIN[i]),
-                                ],
-                            ));
-                            tip.push('\n');
-                        }
-                        tip.push_str(&format!(
-                            "{}\n{}\n{}",
-                            tr("всё, что не влезет, рабочие добывают впустую"),
-                            trf("построено {0}/{1}", &[g.stores.to_string(), sim::MAX_STORES.to_string()]),
-                            trf("Стоимость: {0}", &[cost_txt(cost)]),
-                        ));
-                        tip
+                    if resp.clicked() {
+                        *selected = if *selected == Some(k) { None } else { Some(k) };
                     }
-                    Kind::Barn => format!(
-                        "[{key}] {name}\n{}\n{}\n{}",
-                        trf(
-                            "при прорыве налёт уносит {0}% еды, без амбара — {1}%",
-                            &[format!("{:.0}", g.raid_food_share() * 100.0), format!("{:.0}", sim::RAID_FOOD * 100.0)]
+                    let tip = match k {
+                        Kind::B(b) => format!(
+                            "[{key}] {name}\n{}\n{}",
+                            tr(BLD_INFO[b]),
+                            trf("Стоимость: {0}", &[cost_txt(cost)])
                         ),
-                        trf("построено {0}/{1}", &[g.barns.to_string(), sim::MAX_BARNS.to_string()]),
-                        trf("Стоимость: {0}", &[cost_txt(cost)]),
-                    ),
-                };
-                resp.on_hover_text(tip);
+                        Kind::Chapel => format!(
+                            "[{key}] {name}\n{}\n{}",
+                            tr("даёт надежду"),
+                            trf("Стоимость: {0}", &[cost_txt(cost)])
+                        ),
+                        Kind::Store => {
+                            let mut tip = format!("[{key}] {name}\n");
+                            for i in 0..RES.len() {
+                                tip.push_str(&trf(
+                                    "{0}: до {1} → до {2}",
+                                    &[
+                                        tr(RES[i]).to_string(),
+                                        format!("{:.0}", g.cap(i)),
+                                        format!("{:.0}", g.cap(i) + sim::STORE_GAIN[i]),
+                                    ],
+                                ));
+                                tip.push('\n');
+                            }
+                            tip.push_str(&format!(
+                                "{}\n{}\n{}",
+                                tr("всё, что не влезет, рабочие добывают впустую"),
+                                trf(
+                                    "построено {0}/{1}",
+                                    &[g.stores.to_string(), sim::MAX_STORES.to_string()]
+                                ),
+                                trf("Стоимость: {0}", &[cost_txt(cost)]),
+                            ));
+                            tip
+                        }
+                        Kind::Barn => format!(
+                            "[{key}] {name}\n{}\n{}\n{}",
+                            trf(
+                                "при прорыве налёт уносит {0}% еды, без амбара — {1}%",
+                                &[
+                                    format!("{:.0}", g.raid_food_share() * 100.0),
+                                    format!("{:.0}", sim::RAID_FOOD * 100.0)
+                                ]
+                            ),
+                            trf(
+                                "построено {0}/{1}",
+                                &[g.barns.to_string(), sim::MAX_BARNS.to_string()]
+                            ),
+                            trf("Стоимость: {0}", &[cost_txt(cost)]),
+                        ),
+                    };
+                    resp.on_hover_text(tip);
+                }
+            });
+            // счётчик участков второй строкой: иначе карточка доезжает до панели разведки
+            ui.horizontal(|ui| {
+                ui.label(small(format!(
+                    "{} {}/{}",
+                    tr("Участки"),
+                    g.used(),
+                    g.capacity()
+                )));
+                if g.used() >= g.capacity() {
+                    ui.label(
+                        RichText::new(tr("утеплите город"))
+                            .size(FONT_MD)
+                            .color(STATE_WARN),
+                    );
+                }
+            });
+            if !g.construction.is_empty() {
+                ui.separator();
+                ui.label(small(tr("Очередь строительства")));
+                for c in &g.construction {
+                    let name = match c.kind {
+                        0..=5 => tr(sim::BLD[c.kind]),
+                        6 => tr("Часовня"),
+                        7 => tr("Склад"),
+                        _ => tr("Амбар"),
+                    };
+                    let hours = c.remaining.ceil().max(0.0) as u32;
+                    ui.label(small(trf(
+                        "{0} · участок {1}: остаток {2} ч",
+                        &[
+                            name.to_string(),
+                            (c.plot + 1).to_string(),
+                            hours.to_string(),
+                        ],
+                    )));
+                }
             }
         });
-        // счётчик участков второй строкой: иначе карточка доезжает до панели разведки
-        ui.horizontal(|ui| {
-            ui.label(small(format!("{} {}/{}", tr("Участки"), g.used(), g.capacity())));
-            if g.used() >= g.capacity() {
-                ui.label(RichText::new(tr("утеплите город")).size(FONT_MD).color(STATE_WARN));
-            }
-        });
-        if !g.construction.is_empty() {
-            ui.separator();
-            ui.label(small(tr("Очередь строительства")));
-            for c in &g.construction {
-                let name = match c.kind {
-                    0..=5 => tr(sim::BLD[c.kind]),
-                    6 => tr("Часовня"),
-                    7 => tr("Склад"),
-                    _ => tr("Амбар"),
-                };
-                let hours = c.remaining.ceil().max(0.0) as u32;
-                ui.label(small(trf("{0} · участок {1}: остаток {2} ч", &[name.to_string(), (c.plot + 1).to_string(), hours.to_string()])));
-            }
-        }
-    });
     }
 
     // --- разведка и карта (правый нижний угол) ---
@@ -1847,41 +2435,22 @@ fn play(
             let text = last.text();
             let col = severity(last.tpl());
             // Уведомление садится выше панели построек: на узких окнах оно наезжало на левую кнопку хоткея.
-            let lift = if rects[3].height() > 0.0 { rects[3].height() + 18.0 } else { 92.0 };
+            let lift = if rects[3].height() > 0.0 {
+                rects[3].height() + 18.0
+            } else {
+                92.0
+            };
             card(ctx, "toast", Align2::LEFT_BOTTOM, [10.0, -lift], |ui| {
                 ui.set_max_width(340.0);
                 ui.horizontal(|ui| {
                     // вертикальная метка цвета беды: сообщение видно боковым зрением
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(3.0, 26.0), egui::Sense::hover());
+                    let (r, _) =
+                        ui.allocate_exact_size(egui::vec2(3.0, 26.0), egui::Sense::hover());
                     ui.painter().rect_filled(r, 1.5, col);
                     ui.label(small(text).color(col));
                 });
             });
         }
-    }
-
-    // --- подсказка забора пасхалки рядом с найденной ---
-    if hud.egg_near && !hud.clean {
-        card(ctx, "egg_hint", Align2::CENTER_TOP, [0.0, rects[0].height() + 14.0], |ui| {
-            ui.label(small(tr("F — забрать пасхалку")));
-        });
-    }
-
-    // --- попапы «+N»: иконка ресурса и всплывающее число прихода ---
-    for (k, &(i, amt, t0)) in hud.pops.iter().enumerate() {
-        let age = (now - t0) as f32;
-        let fade = (1.0 - age / 1.8).clamp(0.0, 1.0);
-        let src = RES_COL[i];
-        let col = Color32::from_rgba_premultiplied(src.r(), src.g(), src.b(), (fade * 255.0) as u8);
-        let lift = rects[0].height() + 16.0 + k as f32 * 24.0 - age * 14.0;
-        egui::Area::new(egui::Id::new(("res_pop", k)))
-            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, lift))
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    res_icon(ui, i);
-                    ui.label(RichText::new(format!("+{:.0}", amt)).strong().color(col));
-                });
-            });
     }
 
     // --- баннер бури ---
@@ -1895,20 +2464,32 @@ fn play(
             trf("Буря через {0} ч", &[hrs.to_string()])
         };
         // буря из STORMS длится ровно трое суток, значит полосу можно считать назад
-        let frac = if storm { (3.0 - d) / 3.0 } else { 1.0 - d / 1.5 };
+        let frac = if storm {
+            (3.0 - d) / 3.0
+        } else {
+            1.0 - d / 1.5
+        };
         card(ctx, "banner", Align2::CENTER_TOP, [0.0, 58.0], |ui| {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(30.0, 26.0), egui::Sense::hover());
                 let p = ui.painter();
                 let soft = Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 34);
                 p.rect_filled(r, CHIP_R * 2.0, soft);
-                p.rect_stroke(r, CHIP_R * 2.0, egui::Stroke::new(HAIR, col), egui::StrokeKind::Inside);
+                p.rect_stroke(
+                    r,
+                    CHIP_R * 2.0,
+                    egui::Stroke::new(HAIR, col),
+                    egui::StrokeKind::Inside,
+                );
                 // косые штрихи ходят по плашке: ветер не стоит на месте
                 let shift = (now * 26.0 % 22.0) as f32;
                 for s in 0..3 {
                     let x = r.min.x + 3.0 + (s as f32 * 7.4 + shift) % 22.0;
                     p.line_segment(
-                        [egui::pos2(x + 3.0, r.min.y + 4.0), egui::pos2(x - 3.0, r.max.y - 4.0)],
+                        [
+                            egui::pos2(x + 3.0, r.min.y + 4.0),
+                            egui::pos2(x - 3.0, r.max.y - 4.0),
+                        ],
                         egui::Stroke::new(RULE, col),
                     );
                 }
@@ -1924,17 +2505,31 @@ fn play(
     if let (Some(i), Some(p)) = (hud.hover, ctx.input(|i| i.pointer.hover_pos())) {
         let ring = world::plot_ring(i);
         let text = if !world::ring_unlocked(g, ring) {
-            trf("Участок закрыт: нужно утепление {0} ур.", &[sim::RINGS[ring].1.to_string()])
+            trf(
+                "Участок закрыт: нужно утепление {0} ур.",
+                &[sim::RINGS[ring].1.to_string()],
+            )
+        } else if !world::plot_warm(g, i) {
+            tr("Костёр не греет этот участок: постройте ближний костёр.").to_string()
         } else {
             match plots.slots[i] {
                 None => tr("Свободный участок").to_string(),
-                Some(Kind::Chapel) => trf("Часовня ×{0} · ур. {1}: даёт надежду", &[g.chapel.to_string(), g.lvl[6].to_string()]),
+                Some(Kind::Chapel) => trf(
+                    "Часовня ×{0} · ур. {1}: даёт надежду",
+                    &[g.chapel.to_string(), g.lvl[6].to_string()],
+                ),
                 Some(Kind::Store) => {
                     let caps = (0..RES.len())
                         .map(|i| format!("{} {:.0}/{:.0}", tr(RES[i]), g.res[i], g.cap(i)))
                         .collect::<Vec<_>>()
                         .join("  ");
-                    format!("{}\n{caps}", trf("Склад ×{0} · ур. {1}: предел запаса", &[g.stores.to_string(), g.lvl[7].to_string()]))
+                    format!(
+                        "{}\n{caps}",
+                        trf(
+                            "Склад ×{0} · ур. {1}: предел запаса",
+                            &[g.stores.to_string(), g.lvl[7].to_string()]
+                        )
+                    )
                 }
                 Some(Kind::Barn) => trf(
                     "Амбар ×{0} · ур. {1}: при прорыве уходит {2}% еды, а не {3}%",
@@ -1945,52 +2540,139 @@ fn play(
                         format!("{:.0}", sim::RAID_FOOD * 100.0),
                     ],
                 ),
-                Some(Kind::B(b)) => format!("{} ×{} · ур. {}\n{}", tr(sim::BLD[b]), g.count[b], g.lvl[b],
-                    trf("Рабочих {0}/{1}", &[g.work[b].to_string(), (CAP * g.count[b]).to_string()])),
+                Some(Kind::B(b)) => format!(
+                    "{} ×{} · ур. {}\n{}",
+                    tr(sim::BLD[b]),
+                    g.count[b],
+                    g.lvl[b],
+                    trf(
+                        "Рабочих {0}/{1}",
+                        &[g.work[b].to_string(), (CAP * g.count[b]).to_string()]
+                    )
+                ),
             }
         };
-        egui::Area::new(egui::Id::new("tip")).fixed_pos(p + egui::vec2(16.0, 16.0)).interactable(false).order(egui::Order::Tooltip).show(ctx, |ui| {
-            frame().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
-                ui.label(small(text));
+        egui::Area::new(egui::Id::new("tip"))
+            .fixed_pos(p + egui::vec2(16.0, 16.0))
+            .interactable(true)
+            .order(egui::Order::Tooltip)
+            .show(ctx, |ui| {
+                frame()
+                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.label(small(text));
+                        if let Some(kind) = plots.slots[i] {
+                            let code = world::kind_code(kind);
+                            let level = g.lvl[code];
+                            if level < sim::MAX_LVL {
+                                let cost = g.lvl_cost(code);
+                                let ok = afford(g, cost);
+                                if ui
+                                    .add_enabled(
+                                        ok,
+                                        egui::Button::new(trf(
+                                            "Прокачать до ур. {0} · {1}",
+                                            &[(level + 1).to_string(), cost_short(cost)],
+                                        )),
+                                    )
+                                    .clicked()
+                                {
+                                    cmds.push(Cmd::LevelUp(code));
+                                }
+                            } else {
+                                ui.label(small(tr("Максимальный уровень")));
+                            }
+                        }
+                    });
             });
-        });
     }
 
     // --- итог ---
     if g.state != sim::State::Play {
-        egui::Area::new(egui::Id::new("result")).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-            frame().inner_margin(egui::Margin::symmetric(30, 22)).show(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    match &g.state {
-                        sim::State::Won => {
-                            ui.label(RichText::new(tr("Буря позади")).size(FONT_XL).strong().color(STATE_GOOD));
-                            ui.label(RichText::new(trf("Выжили {0} человек", &[total.round().to_string()]))
-                                .size(FONT_LG).color(TXT_BRIGHT));
-                        }
-                        sim::State::Lost(why) => {
-                            // Причина приходит от хоста по-русски — переводим уже на экране.
-                            ui.label(RichText::new(i18n::trs(why)).size(FONT_XL).strong().color(STATE_BAD));
-                        }
-                        sim::State::Play => {}
-                    };
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        end_stat(ui, tr("Дней"), &g.day().to_string());
-                        end_stat(ui, tr("погибло"), &format!("{:.0}", g.dead));
-                        end_stat(ui, tr("Людей"), &format!("{:.0}", total));
+        egui::Area::new(egui::Id::new("result"))
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                frame()
+                    .inner_margin(egui::Margin::symmetric(30, 22))
+                    .show(ui, |ui| {
+                        ui.vertical_centered(|ui| {
+                            match &g.state {
+                                sim::State::Won => {
+                                    ui.label(
+                                        RichText::new(tr("Буря позади"))
+                                            .size(FONT_XL)
+                                            .strong()
+                                            .color(STATE_GOOD),
+                                    );
+                                    ui.label(
+                                        RichText::new(trf(
+                                            "Выжили {0} человек",
+                                            &[total.round().to_string()],
+                                        ))
+                                        .size(FONT_LG)
+                                        .color(TXT_BRIGHT),
+                                    );
+                                }
+                                sim::State::Lost(why) => {
+                                    // Причина приходит от хоста по-русски — переводим уже на экране.
+                                    ui.label(
+                                        RichText::new(i18n::trs(why))
+                                            .size(FONT_XL)
+                                            .strong()
+                                            .color(STATE_BAD),
+                                    );
+                                }
+                                sim::State::Play => {}
+                            };
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                end_stat(ui, tr("Дней"), &g.day().to_string());
+                                end_stat(ui, tr("погибло"), &format!("{:.0}", g.dead));
+                                end_stat(ui, tr("Людей"), &format!("{:.0}", total));
+                            });
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                if !client && ui.button(tr("Новая игра")).clicked() {
+                                    *action = Action::NewGame;
+                                }
+                                if ui.button(tr("В меню")).clicked() {
+                                    *action = Action::Menu;
+                                }
+                            });
+                        });
                     });
-                    ui.add_space(8.0);
+            });
+    }
+    if g.pending_people > 0 && g.state == sim::State::Play {
+        card(
+            ctx,
+            "arrival-offer",
+            Align2::CENTER_CENTER,
+            [0.0, 0.0],
+            |ui| {
+                ui.set_width(330.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        RichText::new(tr("Переселенцы у ворот"))
+                            .strong()
+                            .color(ACCENT),
+                    );
+                    ui.label(trf(
+                        "Ждут решения: {0} человек. Они принесут дерево и еду.",
+                        &[g.pending_people.to_string()],
+                    ));
+                    ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if !client && ui.button(tr("Новая игра")).clicked() {
-                            *action = Action::NewGame;
+                        if ui.button(tr("Принять людей")).clicked() {
+                            cmds.push(Cmd::AcceptArrivals);
                         }
-                        if ui.button(tr("В меню")).clicked() {
-                            *action = Action::Menu;
+                        if ui.button(tr("Отказать")).clicked() {
+                            cmds.push(Cmd::DeclineArrivals);
                         }
                     });
                 });
-            });
-        });
+            },
+        );
     }
     rects
 }
@@ -1998,18 +2680,70 @@ fn play(
 // ---------- обучение ----------
 /// (заголовок, текст, нужно ли действие игрока, что подсвечивать: 0 верх, 1 город, 2 управление, 3 постройки, 9 ничего)
 const STEPS: [(&str, &str, bool, usize); 9] = [
-    ("Добро пожаловать во Frostbound", "Мир замёрз, а ваш город держится на одном генераторе. Нужно продержаться 60 дней и пережить пять бурь. Покажу основы за минуту. Игра пока на паузе.", false, 9),
-    ("Разожгите огонь", "Генератор холоден. Нажмите «Развести огонь» слева — это стоит дерева. Пока огня нет, в городе мороз.", true, 1),
-    ("Тепло и запасы", "Сверху: день, температура снаружи и в городе, запасы угля, дерева, еды и стали. Когда уголь или еда подходят к концу, рядом появляются часы, на которые их хватит.", false, 0),
-    ("Генератор", "Слева выбирается режим генератора. Чем он сильнее, тем теплее и тем больше уходит угля. Перед бурей повышайте режим заранее.", false, 1),
-    ("Постройте здание", "Выберите здание внизу, например «Шахта» (клавиша Q). Шахта даёт уголь для генератора.", true, 3),
-    ("Выберите участок", "Теперь кликните по светящемуся кругу рядом с генератором. Правая кнопка мыши отменяет выбор.", true, 9),
-    ("Рабочие", "Здание работает только с людьми. Нажмите «Авто» в окне «Управление» (клавиша Tab): рабочие распределятся сами.", true, 2),
-    ("Развитие", "В «Управлении» есть утепление: оно греет город и открывает новые участки. Копите дерево и сталь. Там же улучшения и законы.", false, 2),
-    ("Камера и скорость", "Правая кнопка мыши — поворот, колесо — масштаб, стрелки — сдвиг. Пробел — пауза, 1/2/3 — скорость. Удачи!", false, 9),
+    (
+        "Добро пожаловать во Frostbound",
+        "Мир замёрз, а ваш город держится на одном генераторе. Нужно продержаться 60 дней и пережить пять бурь. Покажу основы за минуту. Игра пока на паузе.",
+        false,
+        9,
+    ),
+    (
+        "Разожгите огонь",
+        "Генератор холоден. Нажмите «Развести огонь» слева — это стоит дерева. Пока огня нет, в городе мороз.",
+        true,
+        1,
+    ),
+    (
+        "Тепло и запасы",
+        "Сверху: день, температура снаружи и в городе, запасы угля, дерева, еды и стали. Когда уголь или еда подходят к концу, рядом появляются часы, на которые их хватит.",
+        false,
+        0,
+    ),
+    (
+        "Генератор",
+        "Слева выбирается режим генератора. Чем он сильнее, тем теплее и тем больше уходит угля. Перед бурей повышайте режим заранее.",
+        false,
+        1,
+    ),
+    (
+        "Постройте здание",
+        "Выберите здание внизу, например «Шахта» (клавиша Q). Шахта даёт уголь для генератора.",
+        true,
+        3,
+    ),
+    (
+        "Выберите участок",
+        "Теперь кликните по светящемуся кругу рядом с генератором. Правая кнопка мыши отменяет выбор.",
+        true,
+        9,
+    ),
+    (
+        "Рабочие",
+        "Здание работает только с людьми. Нажмите «Авто» в окне «Управление» (клавиша Tab): рабочие распределятся сами.",
+        true,
+        2,
+    ),
+    (
+        "Развитие",
+        "В «Управлении» есть утепление: оно греет город и открывает новые участки. Копите дерево и сталь. Там же улучшения и законы.",
+        false,
+        2,
+    ),
+    (
+        "Камера и скорость",
+        "Правая кнопка мыши — поворот, колесо — масштаб, стрелки — сдвиг. Пробел — пауза, 1/2/3 — скорость. Удачи!",
+        false,
+        9,
+    ),
 ];
 
-fn tutorial(ctx: &egui::Context, hud: &mut Hud, g: &Game, selected: Option<Kind>, speed: &mut u32, cmds: &[Cmd]) {
+fn tutorial(
+    ctx: &egui::Context,
+    hud: &mut Hud,
+    g: &Game,
+    selected: Option<Kind>,
+    speed: &mut u32,
+    cmds: &[Cmd],
+) {
     let Some(step) = hud.tut else { return };
     if cmds.iter().any(|c| matches!(c, Cmd::Auto)) {
         hud.did_auto = true;
@@ -2031,10 +2765,17 @@ fn tutorial(ctx: &egui::Context, hud: &mut Hud, g: &Game, selected: Option<Kind>
 
     if hl < 4 && hud.rects[hl] != egui::Rect::NOTHING {
         let a = 0.5 + 0.5 * (ctx.input(|i| i.time) as f32 * 4.0).sin();
-        ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("tut_hl"))).rect_stroke(
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("tut_hl"),
+        ))
+        .rect_stroke(
             hud.rects[hl].expand(5.0),
             16.0,
-            egui::Stroke::new(2.5, Color32::from_rgba_unmultiplied(255, 190, 110, (110.0 + 140.0 * a) as u8)),
+            egui::Stroke::new(
+                2.5,
+                Color32::from_rgba_unmultiplied(255, 190, 110, (110.0 + 140.0 * a) as u8),
+            ),
             egui::StrokeKind::Outside,
         );
     }
@@ -2051,7 +2792,20 @@ fn tutorial(ctx: &egui::Context, hud: &mut Hud, g: &Game, selected: Option<Kind>
         ui.horizontal(|ui| {
             if !wait {
                 let last = step + 1 == STEPS.len();
-                if ui.add(egui::Button::new(RichText::new(if last { tr("Начать игру") } else { tr("Далее") }).strong()).fill(Color32::from_rgb(196, 112, 48))).clicked() {
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(if last {
+                                tr("Начать игру")
+                            } else {
+                                tr("Далее")
+                            })
+                            .strong(),
+                        )
+                        .fill(Color32::from_rgb(196, 112, 48)),
+                    )
+                    .clicked()
+                {
                     next = true;
                 }
             } else {
@@ -2085,31 +2839,81 @@ fn cine_overlay(ctx: &egui::Context, cine: &crate::cine::Cine) {
     let vp = ctx.viewport_rect();
     let top = 52.0;
     let bot = 112.0;
-    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("cine_bars")));
-    p.rect_filled(egui::Rect::from_min_size(vp.min, egui::vec2(vp.width(), top)), 0.0, Color32::BLACK);
-    p.rect_filled(egui::Rect::from_min_size(egui::pos2(vp.min.x, vp.max.y - bot), egui::vec2(vp.width(), bot)), 0.0, Color32::BLACK);
+    let p = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("cine_bars"),
+    ));
+    p.rect_filled(
+        egui::Rect::from_min_size(vp.min, egui::vec2(vp.width(), top)),
+        0.0,
+        Color32::BLACK,
+    );
+    p.rect_filled(
+        egui::Rect::from_min_size(
+            egui::pos2(vp.min.x, vp.max.y - bot),
+            egui::vec2(vp.width(), bot),
+        ),
+        0.0,
+        Color32::BLACK,
+    );
     let a = (cine.t / 0.45).clamp(0.0, 1.0);
     let ta = (a * 255.0) as u8;
     let cx = vp.center().x;
     let lines = wrap(&sh.text, 86);
     let mut ty = vp.max.y - 26.0;
     for l in lines.iter().rev() {
-        p.text(egui::pos2(cx, ty), Align2::CENTER_BOTTOM, l, egui::FontId::proportional(17.0), Color32::from_rgba_unmultiplied(198, 212, 234, ta));
+        p.text(
+            egui::pos2(cx, ty),
+            Align2::CENTER_BOTTOM,
+            l,
+            egui::FontId::proportional(17.0),
+            Color32::from_rgba_unmultiplied(198, 212, 234, ta),
+        );
         ty -= 22.0;
     }
     let title_pos = egui::pos2(cx, ty - 8.0);
-    p.text(title_pos + egui::vec2(1.5, 1.5), Align2::CENTER_BOTTOM, &sh.title, egui::FontId::proportional(30.0), Color32::from_rgba_unmultiplied(0, 0, 0, (170.0 * a) as u8));
-    p.text(title_pos, Align2::CENTER_BOTTOM, &sh.title, egui::FontId::proportional(30.0), Color32::from_rgba_unmultiplied(236, 242, 255, ta));
+    p.text(
+        title_pos + egui::vec2(1.5, 1.5),
+        Align2::CENTER_BOTTOM,
+        &sh.title,
+        egui::FontId::proportional(30.0),
+        Color32::from_rgba_unmultiplied(0, 0, 0, (170.0 * a) as u8),
+    );
+    p.text(
+        title_pos,
+        Align2::CENTER_BOTTOM,
+        &sh.title,
+        egui::FontId::proportional(30.0),
+        Color32::from_rgba_unmultiplied(236, 242, 255, ta),
+    );
     let (i, n) = cine.progress();
     if n > 1 {
         for k in 0..n {
-            let col = if k == i { ACCENT } else { Color32::from_rgba_unmultiplied(255, 255, 255, 70) };
+            let col = if k == i {
+                ACCENT
+            } else {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 70)
+            };
             let x = vp.max.x - 24.0 - (n - 1 - k) as f32 * 14.0;
-            p.rect_filled(egui::Rect::from_min_size(egui::pos2(x, vp.min.y + 21.0), egui::vec2(10.0, 10.0)), 2.0, col);
+            p.rect_filled(
+                egui::Rect::from_min_size(egui::pos2(x, vp.min.y + 21.0), egui::vec2(10.0, 10.0)),
+                2.0,
+                col,
+            );
         }
     }
-    let hint = if cine.intro { tr("Пропустить · Esc") } else { tr("Esc — продолжить игру") };
-    p.text(egui::pos2(vp.min.x + 24.0, vp.min.y + 26.0), Align2::LEFT_CENTER, hint, egui::FontId::proportional(13.0), Color32::from_rgba_unmultiplied(190, 204, 226, 170));
+    let hint = if cine.intro {
+        tr("Пропустить · Esc")
+    } else {
+        tr("Esc — продолжить игру")
+    };
+    p.text(
+        egui::pos2(vp.min.x + 24.0, vp.min.y + 26.0),
+        Align2::LEFT_CENTER,
+        hint,
+        egui::FontId::proportional(13.0),
+        Color32::from_rgba_unmultiplied(190, 204, 226, 170),
+    );
 }
 
 /// Перенос подписи по словам: длинные строки не влезают в кадр одной строкой.

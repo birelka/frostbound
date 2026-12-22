@@ -43,8 +43,16 @@ fn spawn_one(commands: &mut Commands, art: &Art, mesh: &Handle<Mesh>, i: Insect,
 pub fn spawn_insects(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art, rng: &mut Rng) {
     let bm = box_mesh();
     let midge = meshes.add(speck_mesh(&bm, c(34, 32, 38), Vec3::new(0.1, 0.07, 0.1)));
-    let moth = meshes.add(speck_mesh(&bm, c(228, 222, 198), Vec3::new(0.17, 0.03, 0.21)));
-    let flea = meshes.add(speck_mesh(&bm, c(40, 46, 64), Vec3::new(0.075, 0.06, 0.075)));
+    let moth = meshes.add(speck_mesh(
+        &bm,
+        c(228, 222, 198),
+        Vec3::new(0.17, 0.03, 0.21),
+    ));
+    let flea = meshes.add(speck_mesh(
+        &bm,
+        c(40, 46, 64),
+        Vec3::new(0.075, 0.06, 0.075),
+    ));
 
     // костры: центральный и три малых по кругу — вокруг них вьётся живность
     let mut fires = vec![Vec3::ZERO];
@@ -68,7 +76,11 @@ pub fn spawn_insects(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &A
             spawn_one(commands, art, &midge, i, home);
         }
         for _ in 0..5 {
-            let home = f + Vec3::new(rng.range(-1.0, 1.0), rng.range(1.4, 3.4), rng.range(-1.0, 1.0));
+            let home = f + Vec3::new(
+                rng.range(-1.0, 1.0),
+                rng.range(1.4, 3.4),
+                rng.range(-1.0, 1.0),
+            );
             let i = Insect {
                 kind: K_MOTH,
                 home,
@@ -98,7 +110,12 @@ pub fn spawn_insects(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &A
     }
 }
 
-pub fn insects(time: Res<Time>, s: Res<Sess>, hud: Res<Hud>, mut q: Query<(&Insect, &mut Transform, &mut Visibility)>) {
+pub fn insects(
+    time: Res<Time>,
+    s: Res<Sess>,
+    hud: Res<Hud>,
+    mut q: Query<(&Insect, &mut Transform, &mut Visibility)>,
+) {
     if hud.screen != Screen::Play {
         for (_, _, mut vis) in &mut q {
             *vis = Visibility::Hidden;
@@ -125,18 +142,32 @@ pub fn insects(time: Res<Time>, s: Res<Sess>, hud: Res<Hud>, mut q: Query<(&Inse
             K_FLEA => {
                 // короткие прыжки с места: точка то подскакивает, то замирает
                 let hop = ((t * 2.6 * ins.spd + ins.phase).sin() * 0.5 + 0.5).powi(8);
-                let wob = Vec3::new((t * 0.3 + ins.phase).sin(), 0.0, (t * 0.23 + ins.phase * 2.0).cos()) * ins.rad;
+                let wob = Vec3::new(
+                    (t * 0.3 + ins.phase).sin(),
+                    0.0,
+                    (t * 0.23 + ins.phase * 2.0).cos(),
+                ) * ins.rad;
                 ins.home + wob + Vec3::Y * (0.03 + hop * ins.hgt)
             }
             K_MOTH => {
                 let a = t * ins.spd + ins.phase;
                 let r = ins.rad * (1.0 + 0.35 * (t * 2.1 + ins.phase).sin());
-                ins.home + Vec3::new(a.cos() * r, (t * 3.3 + ins.phase).sin() * ins.hgt, a.sin() * r)
+                ins.home
+                    + Vec3::new(
+                        a.cos() * r,
+                        (t * 3.3 + ins.phase).sin() * ins.hgt,
+                        a.sin() * r,
+                    )
             }
             _ => {
                 let a = t * ins.spd + ins.phase;
                 let r = ins.rad * (1.0 + 0.25 * (t * ins.spd * 0.7 + ins.phase).sin());
-                ins.home + Vec3::new(a.cos() * r, (t * ins.spd * 1.9 + ins.phase).sin() * ins.hgt, a.sin() * r)
+                ins.home
+                    + Vec3::new(
+                        a.cos() * r,
+                        (t * ins.spd * 1.9 + ins.phase).sin() * ins.hgt,
+                        a.sin() * r,
+                    )
             }
         };
     }

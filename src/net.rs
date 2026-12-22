@@ -165,7 +165,10 @@ impl Net {
             let listener = match TcpListener::bind(("0.0.0.0", port)) {
                 Ok(l) => l,
                 Err(e) => {
-                    let _ = tx.send(Ev::Failed(trf("Не удалось открыть порт {0}: {1}", &[port.to_string(), e.to_string()])));
+                    let _ = tx.send(Ev::Failed(trf(
+                        "Не удалось открыть порт {0}: {1}",
+                        &[port.to_string(), e.to_string()],
+                    )));
                     return;
                 }
             };
@@ -179,7 +182,9 @@ impl Net {
                         }
                         None => decline(stream),
                     },
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(100)),
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(100))
+                    }
                     Err(e) => {
                         let _ = tx.send(Ev::Failed(trf("Ошибка сети: {0}", &[e.to_string()])));
                         return;
@@ -194,7 +199,11 @@ impl Net {
         self.stop();
         self.stop = Arc::new(AtomicBool::new(false));
         let addr = addr.trim();
-        let full = if addr.contains(':') { addr.to_string() } else { format!("{addr}:{PORT}") };
+        let full = if addr.contains(':') {
+            addr.to_string()
+        } else {
+            format!("{addr}:{PORT}")
+        };
         let (tx, rx) = channel();
         self.rx = Some(Mutex::new(rx));
         self.role = Role::Client;
@@ -214,7 +223,10 @@ impl Net {
                     serve(0, stream, tx, busy, stop);
                 }
                 Err(e) => {
-                    let _ = tx.send(Ev::Failed(trf("Не удалось подключиться: {0}", &[e.to_string()])));
+                    let _ = tx.send(Ev::Failed(trf(
+                        "Не удалось подключиться: {0}",
+                        &[e.to_string()],
+                    )));
                 }
             }
         });
@@ -270,9 +282,19 @@ impl Net {
 
     fn waiting(&self) -> String {
         if self.players() > 1 {
-            trf("В игре {0}. Кто-то ещё может подключиться. Ваш адрес: {1}:{2}", &[self.players().to_string(), self.local_ip.clone(), self.port.to_string()])
+            trf(
+                "В игре {0}. Кто-то ещё может подключиться. Ваш адрес: {1}:{2}",
+                &[
+                    self.players().to_string(),
+                    self.local_ip.clone(),
+                    self.port.to_string(),
+                ],
+            )
         } else {
-            trf("Ожидаем друзей… Ваш адрес: {0}:{1}", &[self.local_ip.clone(), self.port.to_string()])
+            trf(
+                "Ожидаем друзей… Ваш адрес: {0}:{1}",
+                &[self.local_ip.clone(), self.port.to_string()],
+            )
         }
     }
 
@@ -317,7 +339,11 @@ impl Net {
         if let Some(rest) = line.strip_prefix("M ") {
             let v: Vec<i32> = rest.split(' ').filter_map(|x| x.parse().ok()).collect();
             // хосту важнее, из какого сокета строка, чем то, что в ней написал гость
-            let slot = if self.role == Role::Host { tag as i32 } else { v.first().copied().unwrap_or(-1) };
+            let slot = if self.role == Role::Host {
+                tag as i32
+            } else {
+                v.first().copied().unwrap_or(-1)
+            };
             if slot < 0 || slot as usize >= SLOTS {
                 return;
             }
@@ -412,7 +438,13 @@ fn decline(mut stream: TcpStream) {
 }
 
 /// Поток одного соединения: читает строки с меткой слота и освобождает место при разрыве.
-fn serve(slot: usize, stream: TcpStream, tx: Sender<Ev>, busy: Arc<Mutex<u8>>, stop: Arc<AtomicBool>) {
+fn serve(
+    slot: usize,
+    stream: TcpStream,
+    tx: Sender<Ev>,
+    busy: Arc<Mutex<u8>>,
+    stop: Arc<AtomicBool>,
+) {
     std::thread::spawn(move || {
         let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
         let Ok(writer) = stream.try_clone() else {
@@ -440,7 +472,9 @@ fn serve(slot: usize, stream: TcpStream, tx: Sender<Ev>, busy: Arc<Mutex<u8>>, s
                         }
                     }
                 }
-                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => continue,
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    continue;
+                }
                 Err(_) => break,
             }
         }
@@ -514,11 +548,16 @@ mod tests {
                 }
             }
             host.poll();
-            host.peer(2).plot == Some(11) && guests.iter().any(|g| g.slot != 2 && g.peer(2).kind == Some(3))
+            host.peer(2).plot == Some(11)
+                && guests
+                    .iter()
+                    .any(|g| g.slot != 2 && g.peer(2).kind == Some(3))
         }));
         // четвёртому лишнему отказывают прямо в сокете
         let mut extra = TcpStream::connect(("127.0.0.1", LOBBY_A)).unwrap();
-        extra.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        extra
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
         let mut buf = [0u8; 96];
         let n = extra.read(&mut buf).unwrap_or(0);
         let got = String::from_utf8_lossy(&buf[..n]).to_string();

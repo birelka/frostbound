@@ -8,11 +8,34 @@ use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// Гора из двух конусов: каменный склон и снежная шапка. `y` — подошва.
-fn peak(b: &mut MeshBuf, cone: &Mesh, x: f32, y: f32, z: f32, w: f32, h: f32, rock: Color, snow: Color, ry: f32) {
+fn peak(
+    b: &mut MeshBuf,
+    cone: &Mesh,
+    x: f32,
+    y: f32,
+    z: f32,
+    w: f32,
+    h: f32,
+    rock: Color,
+    snow: Color,
+    ry: f32,
+) {
     let rot = Quat::from_rotation_y(ry);
-    b.add(cone, Transform::from_xyz(x, y, z).with_rotation(rot).with_scale(Vec3::new(w, h, w)), rock);
+    b.add(
+        cone,
+        Transform::from_xyz(x, y, z)
+            .with_rotation(rot)
+            .with_scale(Vec3::new(w, h, w)),
+        rock,
+    );
     let cap = h * 0.34;
-    b.add(cone, Transform::from_xyz(x, y + h - cap, z).with_rotation(rot).with_scale(Vec3::new(w * 0.4, cap, w * 0.4)), snow);
+    b.add(
+        cone,
+        Transform::from_xyz(x, y + h - cap, z)
+            .with_rotation(rot)
+            .with_scale(Vec3::new(w * 0.4, cap, w * 0.4)),
+        snow,
+    );
 }
 
 pub fn spawn_border(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art, rng: &mut Rng) {
@@ -36,7 +59,11 @@ pub fn spawn_border(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Ar
         peak(&mut b, &cone, x, y, z, w, h, col, snow, rng.f() * TAU);
     }
     let near = meshes.add(b.build());
-    commands.spawn((Mesh3d(near), MeshMaterial3d(art.solid.clone()), Transform::IDENTITY));
+    commands.spawn((
+        Mesh3d(near),
+        MeshMaterial3d(art.solid.clone()),
+        Transform::IDENTITY,
+    ));
 
     // дальняя гряда: выше и растворяется в дымке
     let mut b2 = MeshBuf::new();
@@ -46,10 +73,25 @@ pub fn spawn_border(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Ar
         let (x, z) = (a.cos() * r, a.sin() * r);
         let h = rng.range(56.0, 104.0);
         let w = h * rng.range(0.75, 1.15);
-        peak(&mut b2, &cone, x, terrain_h(x, z) - 7.0, z, w, h, rock_d, snow, rng.f() * TAU);
+        peak(
+            &mut b2,
+            &cone,
+            x,
+            terrain_h(x, z) - 7.0,
+            z,
+            w,
+            h,
+            rock_d,
+            snow,
+            rng.f() * TAU,
+        );
     }
     let far = meshes.add(b2.build());
-    commands.spawn((Mesh3d(far), MeshMaterial3d(art.solid.clone()), Transform::IDENTITY));
+    commands.spawn((
+        Mesh3d(far),
+        MeshMaterial3d(art.solid.clone()),
+        Transform::IDENTITY,
+    ));
 
     // пояс мглы у подножия гор: мягкие клубы вместо плоских полотнищ, чтобы край
     // земли растворялся в дымке, а не обрывался белыми квадратами
@@ -122,7 +164,11 @@ pub fn update_mist(
         let a = p.ang + t * p.drift;
         let x = a.cos() * p.r;
         let z = a.sin() * p.r;
-        tr.translation = Vec3::new(x, terrain_h(x, z) + p.lift + (t * 0.28 + p.sway).sin() * 1.1, z);
+        tr.translation = Vec3::new(
+            x,
+            terrain_h(x, z) + p.lift + (t * 0.28 + p.sway).sin() * 1.1,
+            z,
+        );
         tr.rotation = Quat::from_rotation_y((cp.x - x).atan2(cp.z - z));
         // ниже, чем в ширину: мгла лежит полосой у земли, а не висит столбом перед камерой
         let s = p.size * (1.0 + (t * 0.2 + p.sway).sin() * 0.05 + ramp * 0.3);
@@ -148,12 +194,22 @@ fn palisade_mesh(width: f32, height: f32, log: &Mesh) -> Mesh {
     for i in 0..n {
         let x = -width * 0.5 + width * (i as f32 + 0.5) / n as f32;
         let h = height * (0.86 + 0.14 * ((i * 37 % 5) as f32 / 4.0));
-        b.add(log, Transform::from_xyz(x, h * 0.5, 0.0).with_scale(Vec3::new(1.05, h, 1.05)), if i % 2 == 0 { wood } else { wood_d });
-        b.add(log, Transform::from_xyz(x, h + 0.02, 0.0).with_scale(Vec3::new(1.1, 0.14, 1.1)), snow);
+        b.add(
+            log,
+            Transform::from_xyz(x, h * 0.5, 0.0).with_scale(Vec3::new(1.05, h, 1.05)),
+            if i % 2 == 0 { wood } else { wood_d },
+        );
+        b.add(
+            log,
+            Transform::from_xyz(x, h + 0.02, 0.0).with_scale(Vec3::new(1.1, 0.14, 1.1)),
+            snow,
+        );
     }
     b.add(
         log,
-        Transform::from_xyz(0.0, height * 0.62, 0.26).with_rotation(Quat::from_rotation_z(FRAC_PI_2)).with_scale(Vec3::new(0.3, width, 0.3)),
+        Transform::from_xyz(0.0, height * 0.62, 0.26)
+            .with_rotation(Quat::from_rotation_z(FRAC_PI_2))
+            .with_scale(Vec3::new(0.3, width, 0.3)),
         wood_d,
     );
     b.build()
@@ -174,20 +230,48 @@ fn stone_wall(h: f32, towers: bool, boxm: &Mesh, cylm: &Mesh, cone: &Mesh) -> Me
     let stone_d = c(94, 98, 110);
     let snow = c(230, 240, 252);
     let wdt = SEG_W;
-    b.add(boxm, Transform::from_xyz(0.0, h * 0.5, 0.0).with_scale(Vec3::new(wdt, h, 1.4)), stone);
-    b.add(boxm, Transform::from_xyz(0.0, h + 0.12, 0.0).with_scale(Vec3::new(wdt + 0.2, 0.24, 1.7)), stone_d);
+    b.add(
+        boxm,
+        Transform::from_xyz(0.0, h * 0.5, 0.0).with_scale(Vec3::new(wdt, h, 1.4)),
+        stone,
+    );
+    b.add(
+        boxm,
+        Transform::from_xyz(0.0, h + 0.12, 0.0).with_scale(Vec3::new(wdt + 0.2, 0.24, 1.7)),
+        stone_d,
+    );
     for i in 0..8 {
         let x = -wdt * 0.5 + wdt * (i as f32 + 0.5) / 8.0;
-        b.add(boxm, Transform::from_xyz(x, h + 0.62, 0.0).with_scale(Vec3::new(2.0, 0.8, 1.5)), stone_d);
-        b.add(boxm, Transform::from_xyz(x, h + 1.06, 0.0).with_scale(Vec3::new(2.1, 0.14, 1.56)), snow);
+        b.add(
+            boxm,
+            Transform::from_xyz(x, h + 0.62, 0.0).with_scale(Vec3::new(2.0, 0.8, 1.5)),
+            stone_d,
+        );
+        b.add(
+            boxm,
+            Transform::from_xyz(x, h + 1.06, 0.0).with_scale(Vec3::new(2.1, 0.14, 1.56)),
+            snow,
+        );
     }
     if towers {
         for side in [-1.0f32, 1.0f32] {
             let x = side * wdt * 0.5;
             let th = h + 1.6;
-            b.add(cylm, Transform::from_xyz(x, th * 0.5, 0.0).with_scale(Vec3::new(2.6, th, 2.6)), stone_d);
-            b.add(cone, Transform::from_xyz(x, th, 0.0).with_scale(Vec3::new(3.2, 1.9, 3.2)), stone);
-            b.add(cone, Transform::from_xyz(x, th + 1.55, 0.0).with_scale(Vec3::new(0.9, 0.7, 0.9)), snow);
+            b.add(
+                cylm,
+                Transform::from_xyz(x, th * 0.5, 0.0).with_scale(Vec3::new(2.6, th, 2.6)),
+                stone_d,
+            );
+            b.add(
+                cone,
+                Transform::from_xyz(x, th, 0.0).with_scale(Vec3::new(3.2, 1.9, 3.2)),
+                stone,
+            );
+            b.add(
+                cone,
+                Transform::from_xyz(x, th + 1.55, 0.0).with_scale(Vec3::new(0.9, 0.7, 0.9)),
+                snow,
+            );
         }
     }
     b.build()
@@ -205,27 +289,75 @@ fn gate_mesh(boxm: &Mesh, cylm: &Mesh, cone: &Mesh) -> Mesh {
     let wing = SEG_W * 0.5 - open;
     for side in [-1.0f32, 1.0f32] {
         let x = side * (open + wing * 0.5);
-        b.add(boxm, Transform::from_xyz(x, 2.8, 0.0).with_scale(Vec3::new(wing, 5.6, 1.4)), stone);
-        b.add(boxm, Transform::from_xyz(x, 5.72, 0.0).with_scale(Vec3::new(wing + 0.2, 0.24, 1.7)), stone_d);
+        b.add(
+            boxm,
+            Transform::from_xyz(x, 2.8, 0.0).with_scale(Vec3::new(wing, 5.6, 1.4)),
+            stone,
+        );
+        b.add(
+            boxm,
+            Transform::from_xyz(x, 5.72, 0.0).with_scale(Vec3::new(wing + 0.2, 0.24, 1.7)),
+            stone_d,
+        );
         for i in 0..2 {
             let mx = x - wing * 0.5 + wing * (i as f32 + 0.5) / 2.0;
-            b.add(boxm, Transform::from_xyz(mx, 6.22, 0.0).with_scale(Vec3::new(2.0, 0.8, 1.5)), stone_d);
-            b.add(boxm, Transform::from_xyz(mx, 6.66, 0.0).with_scale(Vec3::new(2.1, 0.14, 1.56)), snow);
+            b.add(
+                boxm,
+                Transform::from_xyz(mx, 6.22, 0.0).with_scale(Vec3::new(2.0, 0.8, 1.5)),
+                stone_d,
+            );
+            b.add(
+                boxm,
+                Transform::from_xyz(mx, 6.66, 0.0).with_scale(Vec3::new(2.1, 0.14, 1.56)),
+                snow,
+            );
         }
     }
     for side in [-1.0f32, 1.0f32] {
         let x = side * open;
         let th = 7.4;
-        b.add(cylm, Transform::from_xyz(x, th * 0.5, 0.0).with_scale(Vec3::new(2.6, th, 2.6)), stone_d);
-        b.add(cone, Transform::from_xyz(x, th, 0.0).with_scale(Vec3::new(3.2, 1.9, 3.2)), stone_d);
-        b.add(cone, Transform::from_xyz(x, th + 1.55, 0.0).with_scale(Vec3::new(0.9, 0.7, 0.9)), snow);
+        b.add(
+            cylm,
+            Transform::from_xyz(x, th * 0.5, 0.0).with_scale(Vec3::new(2.6, th, 2.6)),
+            stone_d,
+        );
+        b.add(
+            cone,
+            Transform::from_xyz(x, th, 0.0).with_scale(Vec3::new(3.2, 1.9, 3.2)),
+            stone_d,
+        );
+        b.add(
+            cone,
+            Transform::from_xyz(x, th + 1.55, 0.0).with_scale(Vec3::new(0.9, 0.7, 0.9)),
+            snow,
+        );
     }
-    b.add(boxm, Transform::from_xyz(0.0, 5.2, 0.0).with_scale(Vec3::new(open * 2.0 + 2.6, 1.2, 1.4)), stone_d);
-    b.add(boxm, Transform::from_xyz(0.0, 5.86, 0.0).with_scale(Vec3::new(open * 2.0 + 2.8, 0.14, 1.6)), snow);
+    b.add(
+        boxm,
+        Transform::from_xyz(0.0, 5.2, 0.0).with_scale(Vec3::new(open * 2.0 + 2.6, 1.2, 1.4)),
+        stone_d,
+    );
+    b.add(
+        boxm,
+        Transform::from_xyz(0.0, 5.86, 0.0).with_scale(Vec3::new(open * 2.0 + 2.8, 0.14, 1.6)),
+        snow,
+    );
     for side in [-1.0f32, 1.0f32] {
         let rot = Quat::from_rotation_y(side * 0.12);
-        b.add(boxm, Transform::from_xyz(side * 1.7, 2.3, 0.0).with_rotation(rot).with_scale(Vec3::new(3.4, 4.6, 0.3)), wood);
-        b.add(boxm, Transform::from_xyz(side * 1.7, 3.6, side * 0.18).with_rotation(rot).with_scale(Vec3::new(3.2, 0.3, 0.12)), iron);
+        b.add(
+            boxm,
+            Transform::from_xyz(side * 1.7, 2.3, 0.0)
+                .with_rotation(rot)
+                .with_scale(Vec3::new(3.4, 4.6, 0.3)),
+            wood,
+        );
+        b.add(
+            boxm,
+            Transform::from_xyz(side * 1.7, 3.6, side * 0.18)
+                .with_rotation(rot)
+                .with_scale(Vec3::new(3.2, 0.3, 0.12)),
+            iron,
+        );
     }
     b.build()
 }
@@ -252,7 +384,8 @@ pub fn spawn_walls(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
         commands.spawn((
             Mesh3d(first.clone()),
             MeshMaterial3d(art.solid.clone()),
-            Transform::from_xyz(x, terrain_h(x, z), z).with_rotation(Quat::from_rotation_y(-(a + FRAC_PI_2))),
+            Transform::from_xyz(x, terrain_h(x, z), z)
+                .with_rotation(Quat::from_rotation_y(-(a + FRAC_PI_2))),
             Visibility::Hidden,
             WallSeg(i),
         ));
@@ -274,7 +407,11 @@ pub fn update_walls(
     }
     *last = (n, lvl);
     for (w, mut v, mut m) in &mut q {
-        *v = if w.0 < n { Visibility::Visible } else { Visibility::Hidden };
+        *v = if w.0 < n {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
         if w.0 < n {
             *m = Mesh3d(if lvl >= 5 && w.0 == 0 {
                 kits.gate.clone()

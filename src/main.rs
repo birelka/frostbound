@@ -9,10 +9,10 @@ use bevy::app::AppExit;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::prelude::*;
+use bevy::render::view::window::screenshot::{save_to_disk, Screenshot};
 use bevy::render::view::Tonemapping;
-use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
-use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, egui};
+use bevy_egui::{egui, EguiPlugin, EguiPrimaryContextPass};
 use frostbound::sim::{self, Game};
 use world::{Kind, Plots};
 
@@ -81,27 +81,14 @@ pub struct Hud {
     pub test_sound: u32,
     /// «Выйти из игры» из меню паузы: отдельная система шлёт `AppExit`.
     pub quit: bool,
-    /// Живые жители: сколько сущностей реально стоит в мире, их возрастные группы и роли.
-    pub live_pop: usize,
-    pub ages: [usize; 6],
-    pub sick_live: usize,
-    pub work_live: usize,
-    /// Забранные пасхалки и подсказка «F» рядом с найденной.
-    pub eggs: u8,
-    pub egg_near: bool,
-    /// Нажатие F на этом кадре; `dev_take` — FB_TAKE для съёмочных кадров.
-    pub take_egg: bool,
-    pub dev_take: bool,
-    /// Всплывашки «+N» с иконкой ресурса: (индекс ресурса, количество, время появления).
-    pub pops: Vec<(usize, f64, f64)>,
-    /// FB_POPUP="idx:amount" — повторяющийся попап для съёмки интерфейса.
-    pub dev_popup: Option<(usize, f64)>,
 }
 impl Hud {
     fn new(autoplay: bool) -> Self {
         let intro = std::env::var("FB_INTRO").is_ok();
         // FB_SETTINGS="4" — сразу открыть окно настроек на этой вкладке (для кадров интерфейса).
-        let settings_at = std::env::var("FB_SETTINGS").ok().map(|v| v.trim().parse::<usize>().unwrap_or(0).min(4));
+        let settings_at = std::env::var("FB_SETTINGS")
+            .ok()
+            .map(|v| v.trim().parse::<usize>().unwrap_or(0).min(4));
         // FB_PAUSE — сразу меню паузы (для кадра интерфейса ESC).
         let pause = std::env::var("FB_PAUSE").is_ok();
         let mut h = Hud {
@@ -148,20 +135,13 @@ impl Hud {
             copied: None,
             test_sound: 0,
             quit: false,
-            live_pop: 0,
-            ages: [0; 6],
-            sick_live: 0,
-            work_live: 0,
-            eggs: 0,
-            egg_near: false,
-            take_egg: false,
-            dev_take: std::env::var("FB_TAKE").is_ok(),
-            pops: Vec::new(),
-            dev_popup: None,
         };
         // FB_CAM="yaw,pitch,dist,tx,tz" — стартовый ракурс для съёмки кадров
         if let Ok(cam) = std::env::var("FB_CAM") {
-            let v: Vec<f32> = cam.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            let v: Vec<f32> = cam
+                .split(',')
+                .filter_map(|x| x.trim().parse().ok())
+                .collect();
             if v.len() >= 5 {
                 h.yaw = v[0];
                 h.pitch = v[1];
@@ -169,23 +149,22 @@ impl Hud {
                 h.target = Vec2::new(v[3], v[4]);
             }
         }
-        // FB_POPUP="idx:amount" — повторяющийся попап прихода ресурса для кадров интерфейса
-        h.dev_popup = std::env::var("FB_POPUP").ok().and_then(|v| {
-            let (i, a) = v.split_once(':')?;
-            Some((i.trim().parse().ok()?, a.trim().parse().ok()?))
-        });
         h
     }
 
     /// Экран, где город под курсором молчит, а клики по интерфейсу не озвучиваются:
     /// меню и настройки, открытые из меню. Из настроек посреди партии клики слышно.
     pub fn ui_quiet(&self) -> bool {
-        self.screen == Screen::Menu || (self.screen == Screen::Settings && self.settings_from != Screen::Play)
+        self.screen == Screen::Menu
+            || (self.screen == Screen::Settings && self.settings_from != Screen::Play)
     }
 }
 
 pub(crate) fn data_dir() -> std::path::PathBuf {
-    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default()
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_default()
 }
 pub fn tutorial_seen() -> bool {
     data_dir().join("frostbound_tutorial.done").exists()
@@ -194,20 +173,29 @@ pub fn mark_tutorial_seen() {
     let _ = std::fs::write(data_dir().join("frostbound_tutorial.done"), "1");
 }
 pub fn load_last_ip() -> String {
-    std::fs::read_to_string(data_dir().join("frostbound_last_ip.txt")).map(|s| s.trim().to_string()).unwrap_or_default()
+    std::fs::read_to_string(data_dir().join("frostbound_last_ip.txt"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
 }
 pub fn save_last_ip(ip: &str) {
     let _ = std::fs::write(data_dir().join("frostbound_last_ip.txt"), ip);
 }
 pub fn save_lang(l: frostbound::i18n::Lang) {
-    let _ = std::fs::write(data_dir().join("frostbound_lang.txt"), frostbound::i18n::code(l));
+    let _ = std::fs::write(
+        data_dir().join("frostbound_lang.txt"),
+        frostbound::i18n::code(l),
+    );
 }
 /// Язык интерфейса: из файла рядом с игрой, иначе из FB_LANG, иначе русский.
 pub fn load_lang() -> frostbound::i18n::Lang {
     std::fs::read_to_string(data_dir().join("frostbound_lang.txt"))
         .ok()
         .and_then(|s| frostbound::i18n::from_code(&s))
-        .or_else(|| std::env::var("FB_LANG").ok().and_then(|s| frostbound::i18n::from_code(&s)))
+        .or_else(|| {
+            std::env::var("FB_LANG")
+                .ok()
+                .and_then(|s| frostbound::i18n::from_code(&s))
+        })
         .unwrap_or(frostbound::i18n::Lang::Ru)
 }
 
@@ -255,7 +243,11 @@ impl CamPath {
         if t >= last.t {
             return Some((last.yaw, last.pitch, last.dist, last.target));
         }
-        let index = self.0.windows(2).position(|w| t >= w[0].t && t <= w[1].t).unwrap_or(0);
+        let index = self
+            .0
+            .windows(2)
+            .position(|w| t >= w[0].t && t <= w[1].t)
+            .unwrap_or(0);
         let (a, b) = (self.0[index], self.0[index + 1]);
         let span = (b.t - a.t).max(f32::EPSILON);
         let x = ((t - a.t) / span).clamp(0.0, 1.0);
@@ -306,12 +298,19 @@ fn spawn_camera(mut commands: Commands) {
         Transform::from_xyz(60.0, 60.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y),
         Bloom {
             intensity: 0.3,
-            prefilter: BloomPrefilter { threshold: 2.0, threshold_softness: 0.5 },
+            prefilter: BloomPrefilter {
+                threshold: 2.0,
+                threshold_softness: 0.5,
+            },
             composite_mode: BloomCompositeMode::Additive,
             ..Bloom::NATURAL
         },
         Tonemapping::TonyMcMapface,
-        AmbientLight { color: Color::srgb_u8(158, 182, 222), brightness: 26.0, ..default() },
+        AmbientLight {
+            color: Color::srgb_u8(158, 182, 222),
+            brightness: 26.0,
+            ..default()
+        },
         DistanceFog {
             color: Color::srgb_u8(176, 196, 224),
             falloff: FogFalloff::ExponentialSquared { density: 0.0042 },
@@ -327,7 +326,9 @@ fn capture(mut commands: Commands, time: Res<Time>, mut shots: ResMut<Shots>, ex
         if let Some(dir) = std::path::Path::new(&path).parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path));
     }
     if let Some(limit) = exit.0 {
         if t >= limit {
@@ -355,14 +356,20 @@ fn main() {
         .unwrap_or_default();
     // FB_DAY=30.75 — промотать партию ботом до дня 30, 18:00 (для кадров глубокого снега и ночи)
     let mut game = Game::new();
-    if let Some(day) = std::env::var("FB_DAY").ok().and_then(|v| v.parse::<f64>().ok()) {
+    if let Some(day) = std::env::var("FB_DAY")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+    {
         while game.state == sim::State::Play && game.hour < day * 24.0 {
             sim::bot_step(&mut game);
             game.tick();
         }
     }
     // FB_FIRES=k — сразу разжечь k костров в слотах (для кадров костров-лагерей)
-    if let Some(k) = std::env::var("FB_FIRES").ok().and_then(|v| v.parse::<usize>().ok()) {
+    if let Some(k) = std::env::var("FB_FIRES")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
         game.res[1] = 300.0;
         game.res[3] = 40.0;
         for _ in 0..k {
@@ -378,8 +385,12 @@ fn main() {
             }
         }
     }
-    let exit_at = std::env::var("FB_EXIT_AT").ok().and_then(|v| v.parse::<f32>().ok());
-    let cam_path = std::env::var("FB_CAM_PATH").map(|v| parse_cam_path(&v)).unwrap_or_else(|_| CamPath(Vec::new()));
+    let exit_at = std::env::var("FB_EXIT_AT")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok());
+    let cam_path = std::env::var("FB_CAM_PATH")
+        .map(|v| parse_cam_path(&v))
+        .unwrap_or_else(|_| CamPath(Vec::new()));
     let window_size = std::env::var("FB_WINDOW")
         .ok()
         .and_then(|v| {
@@ -403,7 +414,11 @@ fn main() {
                 } else {
                     WindowMode::Windowed
                 },
-                present_mode: if conf.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync },
+                present_mode: if conf.vsync {
+                    PresentMode::AutoVsync
+                } else {
+                    PresentMode::AutoNoVsync
+                },
                 ..default()
             }),
             ..default()
@@ -413,7 +428,10 @@ fn main() {
         .insert_resource(ClearColor(Color::srgb(0.05, 0.07, 0.10)))
         .insert_resource(Sess {
             game,
-            speed: std::env::var("FB_SPEED").ok().and_then(|v| v.parse().ok()).unwrap_or(if autoplay { 4 } else { 1 }),
+            speed: std::env::var("FB_SPEED")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(if autoplay { 4 } else { 1 }),
             acc: 0.0,
         })
         .insert_resource(Hud::new(autoplay))
@@ -456,11 +474,14 @@ fn main() {
             Update,
             (
                 world::window_lights,
-                world::update_undead.after(world::window_lights).after(run_sim),
+                world::update_undead
+                    .after(world::window_lights)
+                    .after(run_sim),
                 world::update_peer,
                 world::obstacles.after(world::reconcile),
                 world::chores::jobs.after(world::citizens),
                 world::chores::move_marker.after(world::chores::jobs),
+                world::nodes::update_falling_trees,
                 world::house_life,
                 world::snow_layer.before(world::citizens),
                 world::footprints.after(world::citizens),
@@ -471,22 +492,15 @@ fn main() {
                 world::update_fire_slots.after(world::update_fire),
                 world::update_mist.after(world::sky_light),
                 world::update_eggs,
-                world::eggs::take_eggs,
                 cine::tick.before(camera),
                 cine::watch.after(world::reconcile),
             ),
         )
         .add_systems(
             Update,
-            (audio::bridge, audio::play, audio::bed, audio::score).chain().after(run_sim),
-        )
-        .add_systems(
-            Update,
-            (
-                world::chores::dev_work.after(world::citizens).before(world::chores::jobs),
-                world::chores::swing.after(world::chores::jobs),
-                popup_tick,
-            ),
+            (audio::bridge, audio::play, audio::bed, audio::score)
+                .chain()
+                .after(run_sim),
         )
         .add_systems(Update, settings::apply)
         .add_systems(Update, window_title)
@@ -500,22 +514,6 @@ fn exit_game(hud: Res<Hud>, mut exit: MessageWriter<AppExit>) {
     if hud.quit {
         exit.write(AppExit::Success);
     }
-}
-
-/// Попапы прихода ресурсов: забирает разовые `game.gains` и держит их всплывашками над верхней панелью.
-fn popup_tick(mut s: ResMut<Sess>, mut hud: ResMut<Hud>, time: Res<Time>) {
-    let now = time.elapsed_secs() as f64;
-    for (i, amt) in s.game.gains.drain(..) {
-        if amt > 0.05 {
-            hud.pops.push((i, amt, now));
-        }
-    }
-    if let Some((i, amt)) = hud.dev_popup {
-        if hud.pops.is_empty() {
-            hud.pops.push((i, amt, now));
-        }
-    }
-    hud.pops.retain(|p| now - p.2 < 1.8);
 }
 
 /// Заголовок окна ставится один раз при старте, а язык в настройках переключается на лету.
@@ -624,7 +622,8 @@ fn run_sim(time: Res<Time>, mut s: ResMut<Sess>, hud: Res<Hud>, net: Res<net::Ne
         return; // у гостя город считает хост
     }
     let hosting = net.role == net::Role::Host && net.connected;
-    if (hud.screen != Screen::Play && !hosting) || s.speed == 0 || s.game.state != sim::State::Play {
+    if (hud.screen != Screen::Play && !hosting) || s.speed == 0 || s.game.state != sim::State::Play
+    {
         return;
     }
     s.acc += time.delta_secs() * s.speed as f32;
@@ -655,12 +654,72 @@ fn ground_hit(cam: &Camera, cam_tr: &GlobalTransform, p: Vec2) -> Option<Vec2> {
     Some(Vec2::new(hit.x, hit.z))
 }
 
+fn closest_projected_node(
+    candidates: impl Iterator<Item = (u32, Vec3)>,
+    cam: &Camera,
+    cam_tr: &GlobalTransform,
+    cursor: Vec2,
+    radius: f32,
+) -> Option<u32> {
+    candidates
+        .filter_map(|(id, pos)| {
+            cam.world_to_viewport(cam_tr, pos)
+                .ok()
+                .map(|screen| (id, screen.distance(cursor)))
+        })
+        .filter(|(_, distance)| *distance <= radius)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
+}
+
+fn node_target_at(
+    action: world::chores::JobKind,
+    nodes: &world::nodes::Nodes,
+    cam: &Camera,
+    cam_tr: &GlobalTransform,
+    cursor: Vec2,
+) -> Option<world::chores::JobKind> {
+    match action {
+        world::chores::JobKind::TargetChop => closest_projected_node(
+            nodes.trees.iter().map(|tree| {
+                (
+                    tree.id,
+                    Vec3::new(tree.pos.x, tree.base_y + tree.s * 5.0, tree.pos.y),
+                )
+            }),
+            cam,
+            cam_tr,
+            cursor,
+            56.0,
+        )
+        .map(world::chores::JobKind::Chop),
+        world::chores::JobKind::TargetMine => closest_projected_node(
+            nodes.ores.iter().map(|ore| {
+                (
+                    ore.id,
+                    Vec3::new(
+                        ore.pos.x,
+                        world::nature::terrain_h(ore.pos.x, ore.pos.y) + 1.2,
+                        ore.pos.y,
+                    ),
+                )
+            }),
+            cam,
+            cam_tr,
+            cursor,
+            48.0,
+        )
+        .map(world::chores::JobKind::Mine),
+        _ => None,
+    }
+}
+
 fn input(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cam_q: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
-    folks: Query<(Entity, &Transform), With<world::folk::Citizen>>,
+    folks: Query<(Entity, &Transform, Option<&world::chores::Job>), With<world::folk::Citizen>>,
     nodes: Res<world::nodes::Nodes>,
     mut sel: ResMut<world::chores::Sel>,
     mut rng: ResMut<Rng>,
@@ -675,7 +734,8 @@ fn input(
     hud.hover = None;
     // Настройки открываются и из меню, и из партии; в прологе (Cine) их не звать.
     if hud.screen != Screen::Cine
-        && (keys.just_pressed(KeyCode::F1) || (hud.screen == Screen::Settings && keys.just_pressed(KeyCode::Escape)))
+        && (keys.just_pressed(KeyCode::F1)
+            || (hud.screen == Screen::Settings && keys.just_pressed(KeyCode::Escape)))
     {
         if hud.screen == Screen::Settings {
             hud.screen = hud.settings_from;
@@ -695,7 +755,11 @@ fn input(
         if keys.just_pressed(KeyCode::Space) {
             s.speed = if s.speed == 0 { 1 } else { 0 };
         }
-        for (k, v) in [(KeyCode::Digit1, 1), (KeyCode::Digit2, 2), (KeyCode::Digit3, 4)] {
+        for (k, v) in [
+            (KeyCode::Digit1, 1),
+            (KeyCode::Digit2, 2),
+            (KeyCode::Digit3, 4),
+        ] {
             if keys.just_pressed(k) {
                 s.speed = v;
             }
@@ -726,10 +790,26 @@ fn input(
     if keys.just_pressed(KeyCode::KeyN) {
         hud.show_stats = !hud.show_stats;
     }
-    if keys.just_pressed(KeyCode::KeyF) {
-        hud.take_egg = true;
-    }
     if keys.just_pressed(KeyCode::Escape) {
+        if let Some(ent) = sel.0 {
+            let targeting = folks
+                .get(ent)
+                .ok()
+                .and_then(|(_, _, job)| job)
+                .map(|job| {
+                    matches!(
+                        job.kind,
+                        world::chores::JobKind::TargetChop
+                            | world::chores::JobKind::TargetMine
+                            | world::chores::JobKind::TargetExplore
+                    )
+                })
+                .unwrap_or(false);
+            if targeting {
+                commands.entity(ent).remove::<world::chores::Job>();
+                return;
+            }
+        }
         // сначала закрываем то, что открыто поверх мира; только потом — меню паузы
         if hud.show_map {
             hud.show_map = false;
@@ -739,12 +819,51 @@ fn input(
             hud.screen = Screen::Pause;
         }
     }
-    let Some(p) = win.cursor_position() else { return };
+    let Some(p) = win.cursor_position() else {
+        return;
+    };
     if hud.over_ui || !hud.free.contains(egui::pos2(p.x, p.y)) {
         return;
     }
-    let Ok((cam, cam_tr)) = cam_q.single() else { return };
-    let Some(w) = ground_hit(cam, cam_tr, p) else { return };
+    let Ok((cam, cam_tr)) = cam_q.single() else {
+        return;
+    };
+    let target_mode = sel
+        .0
+        .and_then(|ent| folks.get(ent).ok())
+        .and_then(|(_, _, job)| job)
+        .map(|job| job.kind);
+    if mouse.just_pressed(MouseButton::Left)
+        && matches!(
+            target_mode,
+            Some(
+                world::chores::JobKind::TargetChop
+                    | world::chores::JobKind::TargetMine
+                    | world::chores::JobKind::TargetExplore
+            )
+        )
+    {
+        let target = match target_mode {
+            Some(world::chores::JobKind::TargetExplore) => {
+                ground_hit(cam, cam_tr, p).map(world::chores::JobKind::Explore)
+            }
+            Some(
+                action @ (world::chores::JobKind::TargetChop | world::chores::JobKind::TargetMine),
+            ) => node_target_at(action, &nodes, cam, cam_tr, p),
+            _ => None,
+        };
+        if let (Some(ent), Some(kind)) = (sel.0, target) {
+            commands.entity(ent).insert(world::chores::Job {
+                kind,
+                prog: 0.0,
+                chop_started: false,
+            });
+        }
+        return;
+    }
+    let Some(w) = ground_hit(cam, cam_tr, p) else {
+        return;
+    };
     hud.hover = (0..world::N_PLOTS)
         .map(|i| (i, world::plot_pos(i).distance(w)))
         .filter(|(_, d)| *d < world::PLOT_R * 1.05)
@@ -763,11 +882,14 @@ fn input(
             }
         }
     }
-    if net.role != net::Role::Client && hud.selected.is_none() && mouse.just_pressed(MouseButton::Left) {
+    if net.role != net::Role::Client
+        && hud.selected.is_none()
+        && mouse.just_pressed(MouseButton::Left)
+    {
         // клик по жителю — выбрать; клик мимо — снять выбор
         sel.0 = folks
             .iter()
-            .map(|(e, tr)| (e, Vec2::new(tr.translation.x, tr.translation.z).distance(w)))
+            .map(|(e, tr, _)| (e, Vec2::new(tr.translation.x, tr.translation.z).distance(w)))
             .filter(|(_, d)| *d < 2.6)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(e, _)| e);
@@ -785,9 +907,13 @@ fn input(
                         world::chores::release(&mut commands, ent);
                         continue;
                     }
-                    let Ok((_, tr)) = folks.get(ent) else { continue };
+                    let Ok((_, tr, _)) = folks.get(ent) else {
+                        continue;
+                    };
                     let here = Vec2::new(tr.translation.x, tr.translation.z);
-                    let Some(j) = world::chores::pick(&nodes, here, job, &mut rng) else { continue };
+                    let Some(j) = world::chores::pick(&nodes, here, job, &mut rng) else {
+                        continue;
+                    };
                     commands.entity(ent).insert(j);
                 }
             }
@@ -811,7 +937,11 @@ fn camera(
         let focus = Vec3::new(sh.target.x, 2.5, sh.target.y);
         let yaw = sh.yaw + (cine.t * 0.42).sin() * 0.035;
         let pitch = (sh.pitch + (cine.t * 0.31).cos() * 0.012).clamp(0.12, 1.45);
-        let off = Vec3::new(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos()) * sh.dist;
+        let off = Vec3::new(
+            yaw.cos() * pitch.cos(),
+            pitch.sin(),
+            yaw.sin() * pitch.cos(),
+        ) * sh.dist;
         if let Ok(mut tr) = cam.single_mut() {
             tr.translation = focus + off;
             tr.look_at(focus, Vec3::Y);
@@ -874,7 +1004,11 @@ fn camera(
 
     let (yaw, pitch, dist) = (hud.yaw, hud.pitch, hud.dist);
     let focus = Vec3::new(hud.target.x, 2.5, hud.target.y);
-    let off = Vec3::new(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos()) * dist;
+    let off = Vec3::new(
+        yaw.cos() * pitch.cos(),
+        pitch.sin(),
+        yaw.sin() * pitch.cos(),
+    ) * dist;
     if let Ok(mut tr) = cam.single_mut() {
         tr.translation = focus + off;
         tr.look_at(focus, Vec3::Y);

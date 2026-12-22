@@ -14,14 +14,46 @@ use super::Audio;
 
 /// (имя, встроенные байты, поправка громкости). Порядок — чередование длинных и коротких.
 const TRACKS: &[(&str, &[u8], f32)] = &[
-    ("field_grass", include_bytes!("../../assets/music/01_field_grass.ogg"), 1.02),
-    ("dark_documentary", include_bytes!("../../assets/music/02_dark_documentary.ogg"), 0.92),
-    ("a_long_way", include_bytes!("../../assets/music/03_a_long_way.ogg"), 0.94),
-    ("meditative", include_bytes!("../../assets/music/04_meditative.ogg"), 1.08),
-    ("stranger_things", include_bytes!("../../assets/music/05_stranger_things.ogg"), 0.85),
-    ("synthwave", include_bytes!("../../assets/music/06_synthwave.ogg"), 0.85),
-    ("dramatic", include_bytes!("../../assets/music/07_dramatic.ogg"), 1.12),
-    ("modern_beats", include_bytes!("../../assets/music/08_modern_beats.ogg"), 0.99),
+    (
+        "field_grass",
+        include_bytes!("../../assets/music/01_field_grass.ogg"),
+        1.02,
+    ),
+    (
+        "dark_documentary",
+        include_bytes!("../../assets/music/02_dark_documentary.ogg"),
+        0.92,
+    ),
+    (
+        "a_long_way",
+        include_bytes!("../../assets/music/03_a_long_way.ogg"),
+        0.94,
+    ),
+    (
+        "meditative",
+        include_bytes!("../../assets/music/04_meditative.ogg"),
+        1.08,
+    ),
+    (
+        "stranger_things",
+        include_bytes!("../../assets/music/05_stranger_things.ogg"),
+        0.85,
+    ),
+    (
+        "synthwave",
+        include_bytes!("../../assets/music/06_synthwave.ogg"),
+        0.85,
+    ),
+    (
+        "dramatic",
+        include_bytes!("../../assets/music/07_dramatic.ogg"),
+        1.12,
+    ),
+    (
+        "modern_beats",
+        include_bytes!("../../assets/music/08_modern_beats.ogg"),
+        0.99,
+    ),
 ];
 
 /// Громкость всей постели относительно мастера.
@@ -97,7 +129,9 @@ pub fn bed(
             None => {
                 let i = bed.idx;
                 let bytes = TRACKS[i].1;
-                let h = assets.add(AudioSource { bytes: Arc::from(&bytes[..]) });
+                let h = assets.add(AudioSource {
+                    bytes: Arc::from(&bytes[..]),
+                });
                 bed.handles[i] = Some(h.clone());
                 h
             }
@@ -140,7 +174,10 @@ mod tests {
         for (name, bytes, gain) in TRACKS {
             assert!(bytes.len() > 100_000, "{name}: слишком короткий файл");
             assert_eq!(&bytes[..4], b"OggS", "{name}: не ogg");
-            assert!(*gain > 0.5 && *gain < 1.5, "{name}: дикая поправка громкости");
+            assert!(
+                *gain > 0.5 && *gain < 1.5,
+                "{name}: дикая поправка громкости"
+            );
         }
     }
 }

@@ -12,7 +12,9 @@ pub fn ca(r: u8, g: u8, b: u8, a: f32) -> Color {
 }
 
 pub fn hash(x: i32, y: i32) -> f32 {
-    let mut h = (x as u32).wrapping_mul(374761393).wrapping_add((y as u32).wrapping_mul(668265263));
+    let mut h = (x as u32)
+        .wrapping_mul(374761393)
+        .wrapping_add((y as u32).wrapping_mul(668265263));
     h = (h ^ (h >> 13)).wrapping_mul(1274126177);
     ((h ^ (h >> 16)) & 0xffff) as f32 / 65535.0
 }
@@ -64,7 +66,8 @@ impl MeshBuf {
 
     pub fn add(&mut self, src: &Mesh, tf: Transform, color: Color) {
         let base = self.pos.len() as u32;
-        let Some(VertexAttributeValues::Float32x3(p)) = src.attribute(Mesh::ATTRIBUTE_POSITION) else {
+        let Some(VertexAttributeValues::Float32x3(p)) = src.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
             return;
         };
         let normals = match src.attribute(Mesh::ATTRIBUTE_NORMAL) {
@@ -80,7 +83,8 @@ impl MeshBuf {
         let s = color.to_srgba();
         let cv = [s.red, s.green, s.blue, s.alpha];
         for (i, v) in p.iter().enumerate() {
-            self.pos.push(m.transform_point3(Vec3::from_array(*v)).to_array());
+            self.pos
+                .push(m.transform_point3(Vec3::from_array(*v)).to_array());
             let n = match normals {
                 Some(n) => (nm * Vec3::from_array(n[i])).normalize_or_zero(),
                 None => Vec3::Y,
@@ -103,10 +107,22 @@ impl MeshBuf {
         self.add(src, Transform::from_translation(pos), color);
     }
     pub fn sized(&mut self, src: &Mesh, pos: Vec3, size: Vec3, color: Color) {
-        self.add(src, Transform::from_translation(pos).with_scale(size), color);
+        self.add(
+            src,
+            Transform::from_translation(pos).with_scale(size),
+            color,
+        );
     }
     pub fn rot(&mut self, src: &Mesh, pos: Vec3, size: Vec3, rot: Quat, color: Color) {
-        self.add(src, Transform { translation: pos, rotation: rot, scale: size }, color);
+        self.add(
+            src,
+            Transform {
+                translation: pos,
+                rotation: rot,
+                scale: size,
+            },
+            color,
+        );
     }
 
     pub fn tri(&mut self, a: Vec3, b: Vec3, d: Vec3, color: Color) {
@@ -128,7 +144,10 @@ impl MeshBuf {
     }
 
     pub fn build(self) -> Mesh {
-        let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+        let mut m = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        );
         m.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.pos);
         m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, self.nor);
         m.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.col);
@@ -146,7 +165,11 @@ pub fn make_image(w: u32, h: u32, f: impl Fn(f32, f32) -> [u8; 4]) -> Image {
         }
     }
     Image::new(
-        Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
         TextureDimension::D2,
         data,
         TextureFormat::Rgba8UnormSrgb,
@@ -160,7 +183,11 @@ pub fn snow_texture() -> Image {
         let n = tile_fbm(u * 8.0, v * 8.0, 8);
         let g = tile_fbm(u * 32.0 + 3.0, v * 32.0 + 7.0, 32);
         let t = (n * 0.6 + g * 0.4).clamp(0.0, 1.0);
-        let spark = if hash((u * 255.0) as i32, (v * 255.0) as i32) > 0.995 { 46.0 } else { 0.0 };
+        let spark = if hash((u * 255.0) as i32, (v * 255.0) as i32) > 0.995 {
+            46.0
+        } else {
+            0.0
+        };
         let l = |a: f32, b: f32| (a + (b - a) * t + spark).clamp(0.0, 255.0) as u8;
         [l(196.0, 252.0), l(208.0, 253.0), l(228.0, 255.0), 255]
     })
@@ -170,14 +197,27 @@ pub fn box_mesh() -> Mesh {
     Cuboid::new(1.0, 1.0, 1.0).mesh().build()
 }
 pub fn sphere_mesh(res: u32) -> Mesh {
-    Sphere::new(0.5).mesh().kind(SphereKind::Uv { sectors: res, stacks: res / 2 }).build()
+    Sphere::new(0.5)
+        .mesh()
+        .kind(SphereKind::Uv {
+            sectors: res,
+            stacks: res / 2,
+        })
+        .build()
 }
 /// Гранёный шар — для камней и снежных комьев.
 pub fn ico_mesh(subdiv: u32) -> Mesh {
-    Sphere::new(0.5).mesh().ico(subdiv).expect("ico subdivisions")
+    Sphere::new(0.5)
+        .mesh()
+        .ico(subdiv)
+        .expect("ico subdivisions")
 }
 pub fn cone_mesh(res: u32) -> Mesh {
-    Cone::new(0.5, 1.0).mesh().resolution(res).anchor(ConeAnchor::Base).build()
+    Cone::new(0.5, 1.0)
+        .mesh()
+        .resolution(res)
+        .anchor(ConeAnchor::Base)
+        .build()
 }
 pub fn cyl_mesh(res: u32) -> Mesh {
     Cylinder::new(0.5, 1.0).mesh().resolution(res).build()
@@ -199,7 +239,13 @@ pub fn ring_mesh(inner: f32, outer: f32, segs: u32) -> Mesh {
         let (s0, c0) = (a0.sin(), a0.cos());
         let (s1, c1) = (a1.sin(), a1.cos());
         let p = |r: f32, s: f32, cc: f32| Vec3::new(cc * r, 0.0, s * r);
-        b.quad(p(inner, s0, c0), p(inner, s1, c1), p(outer, s1, c1), p(outer, s0, c0), Color::WHITE);
+        b.quad(
+            p(inner, s0, c0),
+            p(inner, s1, c1),
+            p(outer, s1, c1),
+            p(outer, s0, c0),
+            Color::WHITE,
+        );
     }
     b.build()
 }
@@ -238,7 +284,10 @@ pub fn disc_uv_mesh(segs: u32) -> Mesh {
     for i in 1..=segs {
         idx.extend_from_slice(&[0, i + 1, i]);
     }
-    let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+    let mut m = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    );
     m.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
     m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nor);
     m.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);
@@ -276,7 +325,11 @@ pub fn strut(b: &mut MeshBuf, m: &Mesh, from: Vec3, to: Vec3, w: f32, col: Color
     let dir = d / len;
     let axis = Vec3::Y.cross(dir);
     let rot = if axis.length_squared() < 1e-9 {
-        if dir.y > 0.0 { Quat::IDENTITY } else { Quat::from_rotation_x(std::f32::consts::PI) }
+        if dir.y > 0.0 {
+            Quat::IDENTITY
+        } else {
+            Quat::from_rotation_x(std::f32::consts::PI)
+        }
     } else {
         Quat::from_axis_angle(axis.normalize(), dir.dot(Vec3::Y).clamp(-1.0, 1.0).acos())
     };
@@ -303,7 +356,17 @@ pub fn prism_mesh(w: f32, d: f32, h: f32) -> Mesh {
 }
 
 /// Снежная шапка на двух скатах крыши.
-pub fn roof_snow(buf: &mut MeshBuf, box_m: &Mesh, w: f32, d: f32, h: f32, y: f32, x: f32, z: f32, col: Color) {
+pub fn roof_snow(
+    buf: &mut MeshBuf,
+    box_m: &Mesh,
+    w: f32,
+    d: f32,
+    h: f32,
+    y: f32,
+    x: f32,
+    z: f32,
+    col: Color,
+) {
     let ang = ops::atan2(h, d / 2.0);
     let (ca, sa) = (ang.cos(), ang.sin());
     let slope = ops::hypot(h, d / 2.0);
@@ -311,7 +374,8 @@ pub fn roof_snow(buf: &mut MeshBuf, box_m: &Mesh, w: f32, d: f32, h: f32, y: f32
     let grip = hash(x as i32 * 7 + z as i32 * 11, w as i32 * 3 + d as i32);
     for (k, side) in [-1.0f32, 1.0].iter().enumerate() {
         let lee = k == 1;
-        let th = (if lee { 0.26 } else { 0.12 }) * (0.82 + hash(k as i32, grip as i32 * 997) * 0.36);
+        let th =
+            (if lee { 0.26 } else { 0.12 }) * (0.82 + hash(k as i32, grip as i32 * 997) * 0.36);
         let t = if lee { 0.52 } else { 0.46 };
         let reach = if lee { 1.14 } else { 0.94 };
         let rot = Quat::from_rotation_x(ang * side);
@@ -319,7 +383,13 @@ pub fn roof_snow(buf: &mut MeshBuf, box_m: &Mesh, w: f32, d: f32, h: f32, y: f32
         let lift = th * 0.5 + 0.015;
         let cy = y + h * t + lift * ca;
         let cz = side * (d / 2.0) * (1.0 - t) + lift * side * sa;
-        buf.rot(box_m, Vec3::new(x, cy, cz), Vec3::new(w * 1.03, th, slope * reach), rot, col);
+        buf.rot(
+            box_m,
+            Vec3::new(x, cy, cz),
+            Vec3::new(w * 1.03, th, slope * reach),
+            rot,
+            col,
+        );
         // карниз: торец пласта свисает со стены тёмной полосой — без него край сливается со стеной
         let lp = t - reach / 2.0;
         buf.rot(
@@ -331,7 +401,12 @@ pub fn roof_snow(buf: &mut MeshBuf, box_m: &Mesh, w: f32, d: f32, h: f32, y: f32
         );
     }
     // мягкий гребень конька: два ската сходятся не встык, а под тонкой снежной подушкой
-    buf.sized(box_m, Vec3::new(x, y + h + 0.02, z), Vec3::new(w * 1.02, 0.08, 0.22 + grip * 0.14), col);
+    buf.sized(
+        box_m,
+        Vec3::new(x, y + h + 0.02, z),
+        Vec3::new(w * 1.02, 0.08, 0.22 + grip * 0.14),
+        col,
+    );
 }
 
 /// Снег на горизонтальной полке: светлая плита и холодная тень под её краем.
@@ -354,7 +429,11 @@ pub struct Scatter {
 }
 impl Scatter {
     pub fn new(cell: f32, min: f32) -> Self {
-        Self { cell, min, map: Default::default() }
+        Self {
+            cell,
+            min,
+            map: Default::default(),
+        }
     }
     pub fn insert(&mut self, p: Vec2) -> bool {
         let cx = (p.x / self.cell).floor() as i32;

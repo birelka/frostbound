@@ -5,8 +5,8 @@
 //! перезапуска. Переменные окружения (`FB_VOLUME`, `FB_FULLSCREEN`) перебивают файл — иначе
 //! съёмка кадров и CI перестали бы быть воспроизводимыми.
 use bevy::audio::{GlobalVolume, Volume};
-use bevy::prelude::*;
 use bevy::post_process::bloom::Bloom;
+use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 
 /// Что можно крутить. Значения по умолчанию — те, что были зашиты до появления меню настроек.
@@ -49,7 +49,10 @@ fn path() -> std::path::PathBuf {
 }
 
 fn num(text: &str, def: f32, lo: f32, hi: f32) -> f32 {
-    text.trim().parse::<f32>().map(|v| v.clamp(lo, hi)).unwrap_or(def)
+    text.trim()
+        .parse::<f32>()
+        .map(|v| v.clamp(lo, hi))
+        .unwrap_or(def)
 }
 
 fn flag(text: &str, def: bool) -> bool {
@@ -66,7 +69,9 @@ impl Settings {
         let mut st = Settings::default();
         if let Ok(text) = std::fs::read_to_string(path()) {
             for line in text.lines() {
-                let Some((k, v)) = line.split_once('=') else { continue };
+                let Some((k, v)) = line.split_once('=') else {
+                    continue;
+                };
                 match k.trim() {
                     "master" => st.master = num(v, st.master, 0.0, 1.0),
                     "music" => st.music = num(v, st.music, 0.0, 1.0),
@@ -115,11 +120,31 @@ pub struct Link {
 pub const REPO: &str = "https://github.com/birelka/frostbound";
 
 pub const LINKS: [Link; 5] = [
-    Link { name: "GitHub", note: "исходники, лицензия MIT, история изменений", url: REPO },
-    Link { name: "Релизы", note: "готовый .exe для Windows и сборка для Linux", url: "https://github.com/birelka/frostbound/releases" },
-    Link { name: "Тре́йлер", note: "45 секунд живой игры", url: "https://github.com/birelka/frostbound/releases/download/v0.3.0-beta/frostbound-trailer-en.mp4" },
-    Link { name: "Сообщить об ошибке", note: "завести issue на GitHub", url: "https://github.com/birelka/frostbound/issues/new" },
-    Link { name: "itch.io", note: "страница игры и новости", url: "https://birelka.itch.io/frostbound" },
+    Link {
+        name: "GitHub",
+        note: "исходники, лицензия MIT, история изменений",
+        url: REPO,
+    },
+    Link {
+        name: "Релизы",
+        note: "готовый .exe для Windows и сборка для Linux",
+        url: "https://github.com/birelka/frostbound/releases",
+    },
+    Link {
+        name: "Тре́йлер",
+        note: "45 секунд живой игры",
+        url: "https://github.com/birelka/frostbound/releases/download/v0.3.0-beta/frostbound-trailer-en.mp4",
+    },
+    Link {
+        name: "Сообщить об ошибке",
+        note: "завести issue на GitHub",
+        url: "https://github.com/birelka/frostbound/issues/new",
+    },
+    Link {
+        name: "itch.io",
+        note: "страница игры и новости",
+        url: "https://birelka.itch.io/frostbound",
+    },
 ];
 
 /// Открыть ссылку в браузере игрока. Зависимость ради этого не заводим — зовём штатный
@@ -165,7 +190,11 @@ pub fn apply(
         } else {
             WindowMode::Windowed
         };
-        win.present_mode = if st.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
+        win.present_mode = if st.vsync {
+            PresentMode::AutoVsync
+        } else {
+            PresentMode::AutoNoVsync
+        };
     }
     if let Ok(mut b) = glow.single_mut() {
         b.intensity = st.glow;

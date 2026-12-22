@@ -1,8 +1,8 @@
 //! Визуальный слой 3D: мир, лес, город, огонь, жители и погода.
 pub mod border;
+pub mod chores;
 pub mod eggs;
 pub mod fauna;
-pub mod chores;
 pub mod fire;
 pub mod folk;
 pub mod geom;
@@ -15,15 +15,18 @@ pub mod nodes;
 pub mod town;
 pub mod undead;
 
+pub use border::{update_mist, update_walls};
+pub use eggs::update_eggs;
 pub use fauna::animals;
 pub use fire::{emit, particles, update_fire, update_fire_slots};
 pub use folk::{Assembly, assemblies, citizens};
-pub use nature::{billboards, sky_light, snow, window_lights};
-pub use layer::{cleaners, footprints, snow_layer};
 pub use insects::insects;
-pub use border::{update_mist, update_walls};
-pub use eggs::update_eggs;
-pub use town::{house_life, obstacles, reconcile, sync_buildings, update_alerts, update_levels, update_peer, update_pips, update_plots, update_tents};
+pub use layer::{cleaners, footprints, snow_layer};
+pub use nature::{billboards, sky_light, snow, window_lights};
+pub use town::{
+    house_life, obstacles, reconcile, sync_buildings, update_alerts, update_levels, update_peer,
+    update_pips, update_plots, update_tents,
+};
 pub use undead::update_undead;
 
 use crate::Rng;
@@ -40,6 +43,38 @@ pub const N_PLOTS: usize = 48;
 pub const PLOT_R: f32 = 4.2;
 pub const CLEAR_R: f32 = 46.0;
 pub const FOREST_R: f32 = 235.0;
+
+const GENERATOR_WARM_RADIUS: f32 = 15.0;
+const CAMPFIRE_WARM_RADIUS: f32 = 10.5;
+const FIRE_SLOT_WARM_RADIUS: f32 = 14.5;
+
+pub fn campfire_pos(i: usize) -> Vec2 {
+    let a = std::f32::consts::TAU * i as f32 / 3.0 + 0.9;
+    Vec2::new(a.cos(), a.sin()) * 16.5
+}
+
+pub fn fire_slot_pos(i: usize) -> Vec2 {
+    let a = std::f32::consts::TAU * i as f32 / frostbound::sim::FIRE_SLOTS as f32 + 0.39;
+    Vec2::new(a.cos(), a.sin()) * 24.75
+}
+
+pub fn warm_at(g: &frostbound::sim::Game, pos: Vec2) -> bool {
+    (g.fuel_ok
+        && g.heat > 0
+        && pos.length_squared() <= GENERATOR_WARM_RADIUS * GENERATOR_WARM_RADIUS)
+        || (0..3).any(|i| {
+            pos.distance_squared(campfire_pos(i)) <= CAMPFIRE_WARM_RADIUS * CAMPFIRE_WARM_RADIUS
+        })
+        || g.fires.iter().enumerate().any(|(i, lit)| {
+            *lit
+                && pos.distance_squared(fire_slot_pos(i))
+                    <= FIRE_SLOT_WARM_RADIUS * FIRE_SLOT_WARM_RADIUS
+        })
+}
+
+pub fn plot_warm(g: &frostbound::sim::Game, i: usize) -> bool {
+    i < N_PLOTS && warm_at(g, plot_pos(i))
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -92,7 +127,9 @@ pub fn plot_ring(i: usize) -> usize {
 pub fn plot_pos(i: usize) -> Vec2 {
     let r = plot_ring(i);
     let start: usize = frostbound::sim::RINGS[..r].iter().map(|x| x.0).sum();
-    let a = std::f32::consts::TAU * (i - start) as f32 / frostbound::sim::RINGS[r].0 as f32 + r as f32 * 0.45 + 0.3;
+    let a = std::f32::consts::TAU * (i - start) as f32 / frostbound::sim::RINGS[r].0 as f32
+        + r as f32 * 0.45
+        + 0.3;
     Vec2::new(a.cos(), a.sin()) * RADII[r]
 }
 pub fn ring_unlocked(g: &frostbound::sim::Game, ring: usize) -> bool {
@@ -118,7 +155,11 @@ pub fn kind_from_code(c: usize) -> Option<Kind> {
 }
 /// Построить здание на участке (общая логика для локального клика и команды по сети).
 pub fn try_place(g: &mut frostbound::sim::Game, plots: &mut Plots, kind: Kind, i: usize) -> bool {
-    if i >= N_PLOTS || plots.slots[i].is_some() || !ring_unlocked(g, plot_ring(i)) {
+    if i >= N_PLOTS
+        || plots.slots[i].is_some()
+        || !ring_unlocked(g, plot_ring(i))
+        || !plot_warm(g, i)
+    {
         return false;
     }
     let code = kind_code(kind);
@@ -140,11 +181,21 @@ pub struct Plots {
 }
 impl Plots {
     pub fn new() -> Self {
-        Plots { slots: vec![None; N_PLOTS], shown: vec![None; N_PLOTS], ents: vec![None; N_PLOTS] }
+        Plots {
+            slots: vec![None; N_PLOTS],
+            shown: vec![None; N_PLOTS],
+            ents: vec![None; N_PLOTS],
+        }
     }
     /// Раскладка участков одной строкой: '.' — пусто, 0..5 — здание, 6 — часовня, 7 — склад, 8 — амбар.
     pub fn encode(&self) -> String {
-        self.slots.iter().map(|s| s.map(|k| char::from(b'0' + kind_code(k) as u8)).unwrap_or('.')).collect()
+        self.slots
+            .iter()
+            .map(|s| {
+                s.map(|k| char::from(b'0' + kind_code(k) as u8))
+                    .unwrap_or('.')
+            })
+            .collect()
     }
     pub fn decode(&mut self, s: &str) {
         for (i, ch) in s.chars().enumerate().take(N_PLOTS) {
@@ -158,7 +209,8 @@ impl Plots {
         self.slots.iter().filter(|s| **s == Some(k)).count()
     }
     pub fn first_free(&self, g: &frostbound::sim::Game) -> Option<usize> {
-        (0..N_PLOTS).find(|&i| self.slots[i].is_none() && ring_unlocked(g, plot_ring(i)))
+        (0..N_PLOTS)
+            .find(|&i| self.slots[i].is_none() && ring_unlocked(g, plot_ring(i)) && plot_warm(g, i))
     }
 }
 
@@ -185,7 +237,8 @@ impl Blockers {
     /// Снять неподвижное препятствие (срубленное дерево, выбранная руда) и пересобрать сетку.
     pub fn remove_near(&mut self, p: Vec2, r: f32) {
         let before = self.statics.len();
-        self.statics.retain(|(q, _)| *q != p && q.distance(p) > r * 0.5);
+        self.statics
+            .retain(|(q, _)| *q != p && q.distance(p) > r * 0.5);
         if self.statics.len() != before {
             self.rebuild();
         }
@@ -193,7 +246,12 @@ impl Blockers {
     pub fn rebuild(&mut self) {
         self.map.clear();
         self.cell = 0.0;
-        let all: Vec<(Vec2, f32)> = self.statics.iter().chain(self.dyns.iter()).copied().collect();
+        let all: Vec<(Vec2, f32)> = self
+            .statics
+            .iter()
+            .chain(self.dyns.iter())
+            .copied()
+            .collect();
         for (p, r) in all {
             self.add(p, r);
         }
@@ -203,7 +261,10 @@ impl Blockers {
         if self.cell == 0.0 {
             self.cell = cell;
         }
-        self.map.entry(((p.x / cell).floor() as i32, (p.y / cell).floor() as i32)).or_default().push((p, r));
+        self.map
+            .entry(((p.x / cell).floor() as i32, (p.y / cell).floor() as i32))
+            .or_default()
+            .push((p, r));
     }
     /// Все круги, чьи центры попали в окрестность точки `p`.
     pub fn near(&self, p: Vec2, reach: f32) -> impl Iterator<Item = (Vec2, f32)> + '_ {
@@ -212,7 +273,10 @@ impl Blockers {
         let span = (reach / cell).ceil() as i32;
         (cx - span..=cx + span).flat_map(move |ix| {
             (cy - span..=cy + span).flat_map(move |iy| {
-                self.map.get(&(ix, iy)).into_iter().flat_map(|v| v.iter().copied())
+                self.map
+                    .get(&(ix, iy))
+                    .into_iter()
+                    .flat_map(|v| v.iter().copied())
             })
         })
     }
@@ -235,7 +299,11 @@ impl Blockers {
             let side = rel.dot(nrm);
             let want = r + rad + 0.4;
             if side.abs() < want {
-                let push = if side >= 0.0 { -(want - side) } else { want - side };
+                let push = if side >= 0.0 {
+                    -(want - side)
+                } else {
+                    want - side
+                };
                 off = if push.abs() > off.abs() { push } else { off };
             }
         }
@@ -256,12 +324,42 @@ impl Blockers {
                     hit = Some(hit.map_or(v * pen, |o: Vec2| o + v * pen));
                 }
             }
+
             match hit {
                 Some(v) => out += v,
                 None => break,
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn construction_sites_require_reachable_heat() {
+        let mut game = frostbound::sim::Game::new();
+        assert!(
+            plot_warm(&game, 0),
+            "inner plots are within the campfire ring"
+        );
+        assert!(!plot_warm(&game, N_PLOTS - 1), "outer plots start cold");
+
+        let mut plots = Plots::new();
+        assert!(try_place(&mut game, &mut plots, Kind::B(0), 0));
+        assert!(!try_place(&mut game, &mut plots, Kind::B(0), N_PLOTS - 1));
+        assert_eq!(plots.first_free(&game), Some(1));
+
+        game.fires[0] = true;
+        assert!(warm_at(&game, fire_slot_pos(0)));
+        game.fires[0] = false;
+
+        game.fuel_ok = true;
+        game.heat = 1;
+        assert!(warm_at(&game, Vec2::ZERO));
+        assert!(!plot_warm(&game, N_PLOTS - 1));
     }
 }
 
@@ -330,7 +428,11 @@ fn unlit_blend(
         base_color_texture: tex,
         emissive,
         unlit: true,
-        alpha_mode: if add { AlphaMode::Add } else { AlphaMode::Blend },
+        alpha_mode: if add {
+            AlphaMode::Add
+        } else {
+            AlphaMode::Blend
+        },
         cull_mode: None,
         double_sided: true,
         ..default()
@@ -361,18 +463,24 @@ pub fn setup(
     for k in 0..9 {
         let kind = kind_from_code(k).unwrap_or(Kind::B(0));
         for level in 1..=5 {
-            building_raw.push(building_mesh(kind, level, &box_raw, &cone_raw, &cyl_raw, &ico_raw));
+            building_raw.push(building_mesh(
+                kind, level, &box_raw, &cone_raw, &cyl_raw, &ico_raw,
+            ));
         }
     }
     let mut interior_raw = Vec::new();
     for k in 0..9 {
         let kind = kind_from_code(k).unwrap_or(Kind::B(0));
         for level in 1..=5 {
-            interior_raw.push(interior::interior_mesh(kind, level, &box_raw, &cyl_raw, &ico_raw));
+            interior_raw.push(interior::interior_mesh(
+                kind, level, &box_raw, &cyl_raw, &ico_raw,
+            ));
         }
     }
     let shovel_raw = layer::shovel_mesh(&box_raw);
-    let gear_raw: Vec<Mesh> = (2..=5).map(|lv| town::gear_mesh(lv, &box_raw, &cyl_raw)).collect();
+    let gear_raw: Vec<Mesh> = (2..=5)
+        .map(|lv| town::gear_mesh(lv, &box_raw, &cyl_raw))
+        .collect();
     let tent_raw = tent_mesh(&box_raw, &cone_raw);
     let person_raw = folk::person_mesh_list(&box_raw, &sphere_raw, &frost_raw, &cyl_raw);
     let fire_big_raw = fire::fire_bed_mesh(8, 16, &cyl_raw, &ico_raw);
@@ -424,7 +532,13 @@ pub fn setup(
         fog_enabled: false,
         ..default()
     });
-    let flake = unlit_blend(&mut materials, ca(255, 255, 255, 0.8), LinearRgba::rgb(0.35, 0.4, 0.5), false, Some(soft_tex.clone()));
+    let flake = unlit_blend(
+        &mut materials,
+        ca(255, 255, 255, 0.8),
+        LinearRgba::rgb(0.35, 0.4, 0.5),
+        false,
+        Some(soft_tex.clone()),
+    );
     let glass = materials.add(StandardMaterial {
         base_color: ca(150, 232, 182, 0.34),
         emissive: LinearRgba::rgb(0.1, 0.36, 0.18),
@@ -454,7 +568,13 @@ pub fn setup(
         double_sided: true,
         ..default()
     });
-    let print = unlit_blend(&mut materials, ca(52, 66, 96, 0.42), LinearRgba::BLACK, false, None);
+    let print = unlit_blend(
+        &mut materials,
+        ca(52, 66, 96, 0.42),
+        LinearRgba::BLACK,
+        false,
+        None,
+    );
     let alert = materials.add(StandardMaterial {
         base_color: c(58, 16, 14),
         emissive: LinearRgba::rgb(1.4, 0.22, 0.15),
@@ -466,19 +586,85 @@ pub fn setup(
         perceptual_roughness: 0.9,
         ..default()
     });
-    let flame_m = unlit_blend(&mut materials, ca(255, 118, 26, 0.62), LinearRgba::rgb(1.05, 0.36, 0.07), true, None);
-    let flame_core = unlit_blend(&mut materials, ca(255, 226, 150, 0.7), LinearRgba::rgb(1.9, 1.15, 0.4), true, None);
-    let spark = unlit_blend(&mut materials, ca(255, 206, 120, 1.0), LinearRgba::rgb(2.2, 1.1, 0.28), true, Some(soft_add.clone()));
-    let glow = unlit_blend(&mut materials, ca(255, 150, 62, 1.0), LinearRgba::BLACK, true, Some(soft_add.clone()));
-    let glow_ring = unlit_blend(&mut materials, ca(255, 198, 120, 1.0), LinearRgba::BLACK, true, None);
-    let ghost_ok = unlit_blend(&mut materials, ca(120, 232, 152, 0.42), LinearRgba::rgb(0.1, 0.3, 0.14), false, None);
-    let ghost_bad = unlit_blend(&mut materials, ca(236, 82, 66, 0.42), LinearRgba::rgb(0.3, 0.05, 0.03), false, None);
+    let flame_m = unlit_blend(
+        &mut materials,
+        ca(255, 118, 26, 0.62),
+        LinearRgba::rgb(1.05, 0.36, 0.07),
+        true,
+        None,
+    );
+    let flame_core = unlit_blend(
+        &mut materials,
+        ca(255, 226, 150, 0.7),
+        LinearRgba::rgb(1.9, 1.15, 0.4),
+        true,
+        None,
+    );
+    let spark = unlit_blend(
+        &mut materials,
+        ca(255, 206, 120, 1.0),
+        LinearRgba::rgb(2.2, 1.1, 0.28),
+        true,
+        Some(soft_add.clone()),
+    );
+    let glow = unlit_blend(
+        &mut materials,
+        ca(255, 150, 62, 1.0),
+        LinearRgba::BLACK,
+        true,
+        Some(soft_add.clone()),
+    );
+    let glow_ring = unlit_blend(
+        &mut materials,
+        ca(255, 198, 120, 1.0),
+        LinearRgba::BLACK,
+        true,
+        None,
+    );
+    let ghost_ok = unlit_blend(
+        &mut materials,
+        ca(120, 232, 152, 0.42),
+        LinearRgba::rgb(0.1, 0.3, 0.14),
+        false,
+        None,
+    );
+    let ghost_bad = unlit_blend(
+        &mut materials,
+        ca(236, 82, 66, 0.42),
+        LinearRgba::rgb(0.3, 0.05, 0.03),
+        false,
+        None,
+    );
     // цвета колец по слотам: 0 — хост, дальше гости
     let peer = [
-        unlit_blend(&mut materials, ca(255, 196, 92, 0.72), LinearRgba::rgb(0.42, 0.3, 0.1), false, None),
-        unlit_blend(&mut materials, ca(120, 232, 152, 0.72), LinearRgba::rgb(0.1, 0.34, 0.16), false, None),
-        unlit_blend(&mut materials, ca(108, 208, 255, 0.72), LinearRgba::rgb(0.1, 0.26, 0.38), false, None),
-        unlit_blend(&mut materials, ca(214, 138, 255, 0.72), LinearRgba::rgb(0.3, 0.14, 0.4), false, None),
+        unlit_blend(
+            &mut materials,
+            ca(255, 196, 92, 0.72),
+            LinearRgba::rgb(0.42, 0.3, 0.1),
+            false,
+            None,
+        ),
+        unlit_blend(
+            &mut materials,
+            ca(120, 232, 152, 0.72),
+            LinearRgba::rgb(0.1, 0.34, 0.16),
+            false,
+            None,
+        ),
+        unlit_blend(
+            &mut materials,
+            ca(108, 208, 255, 0.72),
+            LinearRgba::rgb(0.1, 0.26, 0.38),
+            false,
+            None,
+        ),
+        unlit_blend(
+            &mut materials,
+            ca(214, 138, 255, 0.72),
+            LinearRgba::rgb(0.3, 0.14, 0.4),
+            false,
+            None,
+        ),
     ];
     let frost_m = materials.add(StandardMaterial {
         base_color: ca(172, 212, 255, 0.3),
@@ -564,11 +750,25 @@ pub fn setup(
     let mut blocks = Blockers::default();
     let mut world_nodes = nodes::Nodes::default();
     spawn_sky(&mut commands, &mut meshes, &mut materials, &mut rng);
-    spawn_nature(&mut commands, &mut meshes, &art, &mut rng, &mut blocks, Some(&mut world_nodes));
+    spawn_nature(
+        &mut commands,
+        &mut meshes,
+        &art,
+        &mut rng,
+        &mut blocks,
+        Some(&mut world_nodes),
+    );
     spawn_snow(&mut commands, &mut meshes, &art, &mut rng);
     fire::spawn_fire(&mut commands, &art, &mut meshes, &mut blocks, &mut rng);
     fire::spawn_fire_slots(&mut commands, &art, &mut rng);
-    nodes::spawn_ores(&mut commands, &mut meshes, &art, &mut blocks, &mut rng, &mut world_nodes);
+    nodes::spawn_ores(
+        &mut commands,
+        &mut meshes,
+        &art,
+        &mut blocks,
+        &mut rng,
+        &mut world_nodes,
+    );
     fauna::spawn_fauna(&mut commands, &mut meshes, &art, &mut rng);
     insects::spawn_insects(&mut commands, &mut meshes, &art, &mut rng);
     border::spawn_border(&mut commands, &mut meshes, &art, &mut rng);

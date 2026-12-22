@@ -14,6 +14,8 @@ pub struct Tree {
     pub s: f32,
     pub wood: f64,
     pub ent: Entity,
+    pub base_y: f32,
+    pub base_rotation: Quat,
 }
 
 pub struct Ore {
@@ -21,6 +23,55 @@ pub struct Ore {
     pub pos: Vec2,
     pub iron: f64,
     pub ent: Entity,
+}
+
+#[derive(Component)]
+pub struct FallingTree {
+    pub life: f32,
+    pub angle: f32,
+    pub base_y: f32,
+    pub base_rotation: Quat,
+}
+
+#[derive(Component)]
+pub struct ShakingTree {
+    pub phase: f32,
+    pub last_active: f32,
+    pub base_y: f32,
+    pub base_rotation: Quat,
+}
+
+pub fn update_falling_trees(
+    time: Res<Time>,
+    mut commands: Commands,
+    mut q: Query<(Entity, &mut Transform, &mut FallingTree)>,
+    mut shaking: Query<(Entity, &mut Transform, &mut ShakingTree), Without<FallingTree>>,
+) {
+    let dt = time.delta_secs();
+    let now = time.elapsed_secs();
+    for (entity, mut tr, mut shake) in &mut shaking {
+        if now - shake.last_active > 0.25 {
+            tr.rotation = shake.base_rotation;
+            tr.translation.y = shake.base_y;
+            commands.entity(entity).remove::<ShakingTree>();
+            continue;
+        }
+        shake.phase += dt * 13.0;
+        let sway = shake.phase.sin() * 0.045;
+        let rattle = (shake.phase * 1.7).cos() * 0.018;
+        tr.rotation =
+            shake.base_rotation * Quat::from_rotation_z(sway) * Quat::from_rotation_x(rattle);
+        tr.translation.y = shake.base_y + (shake.phase * 1.4).sin() * 0.055;
+    }
+    for (entity, mut tr, mut falling) in &mut q {
+        falling.life -= dt;
+        falling.angle = (falling.angle + dt * 2.2).min(1.5);
+        tr.rotation = falling.base_rotation * Quat::from_rotation_z(falling.angle);
+        tr.translation.y = falling.base_y - (falling.angle / 1.5) * 0.3;
+        if falling.life <= 0.0 {
+            commands.entity(entity).despawn();
+        }
+    }
 }
 
 #[derive(Resource, Default)]
@@ -70,16 +121,47 @@ impl Nodes {
 }
 
 /// Каждое посаженное дерево заявляется сюда из `spawn_nature`.
-pub fn note_tree(nodes: &mut Nodes, pos: Vec2, s: f32, ent: Entity) {
+pub fn note_tree(
+    nodes: &mut Nodes,
+    pos: Vec2,
+    s: f32,
+    ent: Entity,
+    base_y: f32,
+    base_rotation: Quat,
+) {
     let id = nodes.fresh();
-    nodes.trees.push(Tree { id, pos, s, wood: 2.2 + s as f64 * 2.6, ent });
+    nodes.trees.push(Tree {
+        id,
+        pos,
+        s,
+        wood: 2.2 + s as f64 * 2.6,
+        ent,
+        base_y,
+        base_rotation,
+    });
 }
 
 /// Свалить дерево: меш уходит, препятствие снимается, на пне остаётся пенёк.
-pub fn fell(commands: &mut Commands, blocks: &mut Blockers, nodes: &mut Nodes, id: u32, art: &Art) -> f64 {
-    let Some(i) = nodes.tree_at(id) else { return 0.0 };
+pub fn fell(
+    commands: &mut Commands,
+    blocks: &mut Blockers,
+    nodes: &mut Nodes,
+    id: u32,
+    art: &Art,
+) -> f64 {
+    let Some(i) = nodes.tree_at(id) else {
+        return 0.0;
+    };
     let t = nodes.trees.swap_remove(i);
-    commands.entity(t.ent).despawn();
+    commands
+        .entity(t.ent)
+        .insert(FallingTree {
+            life: 1.4,
+            angle: 0.0,
+            base_y: t.base_y,
+            base_rotation: t.base_rotation,
+        })
+        .remove::<ShakingTree>();
     blocks.remove_near(t.pos, t.s + 0.8);
     commands.spawn((
         Mesh3d(art.m.stump.clone()),
@@ -91,12 +173,41 @@ pub fn fell(commands: &mut Commands, blocks: &mut Blockers, nodes: &mut Nodes, i
         },
         bevy::light::NotShadowCaster,
     ));
+    if t.pos.length() <= 42.0 {
+        let site_y = terrain_h(t.pos.x, t.pos.y) + 0.8;
+        for (dx, dz) in [(-2.6f32, -2.2f32), (2.6, -2.2), (-2.6, 2.2), (2.6, 2.2)] {
+            commands.spawn((
+                Mesh3d(art.m.pip.clone()),
+                MeshMaterial3d(art.solid.clone()),
+                Transform::from_xyz(t.pos.x + dx, site_y - 0.25, t.pos.y + dz)
+                    .with_scale(Vec3::new(0.14, 1.8, 0.14)),
+                bevy::light::NotShadowCaster,
+            ));
+        }
+        for z in [-2.2f32, 2.2] {
+            commands.spawn((
+                Mesh3d(art.m.box_m.clone()),
+                MeshMaterial3d(art.solid.clone()),
+                Transform::from_xyz(t.pos.x, site_y + 0.85, t.pos.y + z)
+                    .with_scale(Vec3::new(5.4, 0.12, 0.12)),
+                bevy::light::NotShadowCaster,
+            ));
+        }
+    }
     t.wood
 }
 
 /// Выбрать руду: истощённая жила исчезает вместе с препятствием.
-pub fn dig(commands: &mut Commands, blocks: &mut Blockers, nodes: &mut Nodes, id: u32, amount: f64) -> bool {
-    let Some(i) = nodes.ore_at(id) else { return true };
+pub fn dig(
+    commands: &mut Commands,
+    blocks: &mut Blockers,
+    nodes: &mut Nodes,
+    id: u32,
+    amount: f64,
+) -> bool {
+    let Some(i) = nodes.ore_at(id) else {
+        return true;
+    };
     nodes.ores[i].iron -= amount;
     if nodes.ores[i].iron > 0.0 {
         return false;
@@ -130,7 +241,12 @@ pub fn spawn_ores(
                 &rock,
                 Vec3::new(a.cos() * 1.1, s * 0.5, a.sin() * 1.1),
                 Vec3::new(s * 1.6, s * 1.3, s * 1.6),
-                Quat::from_euler(EulerRot::YXZ, a, rng.range(-0.2, 0.2), rng.range(-0.15, 0.15)),
+                Quat::from_euler(
+                    EulerRot::YXZ,
+                    a,
+                    rng.range(-0.2, 0.2),
+                    rng.range(-0.15, 0.15),
+                ),
                 if k == 0 { stone } else { dark },
             );
         }
@@ -138,7 +254,11 @@ pub fn spawn_ores(
             let a = TAU * k as f32 / 5.0 + 0.9;
             b.rot(
                 &pip,
-                Vec3::new(a.cos() * 1.05, 0.5 + (k as f32 * 0.37).fract() * 0.9, a.sin() * 1.05),
+                Vec3::new(
+                    a.cos() * 1.05,
+                    0.5 + (k as f32 * 0.37).fract() * 0.9,
+                    a.sin() * 1.05,
+                ),
                 Vec3::splat(0.6),
                 Quat::from_rotation_y(a),
                 vein,
@@ -174,6 +294,11 @@ pub fn spawn_ores(
             ))
             .id();
         let id = nodes.fresh();
-        nodes.ores.push(Ore { id, pos: p, iron: 14.0 + s as f64 * 18.0, ent: e });
+        nodes.ores.push(Ore {
+            id,
+            pos: p,
+            iron: 14.0 + s as f64 * 18.0,
+            ent: e,
+        });
     }
 }

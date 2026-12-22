@@ -30,7 +30,13 @@ impl Shape {
                 }
             }
             Shape::Saw => 1.0 - 2.0 * x,
-            Shape::Square => if x < 0.5 { 1.0 } else { -1.0 },
+            Shape::Square => {
+                if x < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
         }
     }
 }
@@ -124,7 +130,9 @@ impl Biquad {
     }
 
     pub fn run(&mut self, x: f32) -> f32 {
-        let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2 - self.a1 * self.y1 - self.a2 * self.y2;
+        let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2
+            - self.a1 * self.y1
+            - self.a2 * self.y2;
         self.x2 = self.x1;
         self.x1 = x;
         self.y2 = self.y1;
@@ -271,7 +279,8 @@ impl Sound {
         let mut ch = 0.0f32;
         for k in 0..n {
             let tt = k as f32 / SR as f32;
-            let env = clamp01(tt / t.attack.max(0.0005)) * clamp01((t.dur - tt) / t.release.max(0.0005));
+            let env =
+                clamp01(tt / t.attack.max(0.0005)) * clamp01((t.dur - tt) / t.release.max(0.0005));
             let env = env * env;
             let env = if t.decay > 0.0 {
                 env * (-tt * t.decay).exp()
@@ -322,7 +331,8 @@ impl Sound {
         let mut fr = Biquad::new(o.kind, o.f0, o.q);
         for k in 0..n {
             let tt = k as f32 / SR as f32;
-            let env = clamp01(tt / o.attack.max(0.0005)) * clamp01((o.dur - tt) / o.release.max(0.0005));
+            let env =
+                clamp01(tt / o.attack.max(0.0005)) * clamp01((o.dur - tt) / o.release.max(0.0005));
             let am = if o.am_rate > 0.0 {
                 1.0 - o.am_depth * 0.5 * (1.0 + (tt * o.am_rate * TAU).sin())
             } else {

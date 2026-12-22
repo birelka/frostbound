@@ -1,8 +1,6 @@
 //! Четыре бесшовных слоя музыки. Слои играют одновременно, а режиссёр в `mod.rs`
 //! плавно меняет их громкость по состоянию города — так буря становится эпичной.
 
-
-
 use super::synth::{HIGH, LOW, Noise, Shape, Sound, Tone, default, hz};
 
 const BAR: f32 = 4.0;
@@ -19,7 +17,11 @@ pub fn base() -> Sound {
     let mut s = Sound::new(LOOP);
     // A1 — тоническая педаль, D2 в 5-й такт
     for bar in 0..BARS {
-        let root = if bar == 4 || bar == 5 { hz(-9.0) } else { hz(-21.0) };
+        let root = if bar == 4 || bar == 5 {
+            hz(-9.0)
+        } else {
+            hz(-21.0)
+        };
         s.tone(&Tone {
             at: bar as f32 * BAR,
             dur: BAR + 0.6,
@@ -358,7 +360,13 @@ pub fn raid() -> Sound {
     let mut s = Sound::new(16.0);
     for bar in 0..4 {
         // маршевый бойт
-        for (step, amp) in [(0.0f32, 0.42f32), (0.75, 0.20), (1.5, 0.34), (2.25, 0.20), (3.0, 0.34)] {
+        for (step, amp) in [
+            (0.0f32, 0.42f32),
+            (0.75, 0.20),
+            (1.5, 0.34),
+            (2.25, 0.20),
+            (3.0, 0.34),
+        ] {
             let at = bar as f32 * BAR + step;
             s.tone(&Tone {
                 at,
@@ -444,7 +452,12 @@ pub fn fanfare() -> Sound {
             ..default()
         });
     }
-    for (t, f) in [(0.0, hz(27.0)), (0.6, hz(31.0)), (1.2, hz(36.0)), (2.0, hz(43.0))] {
+    for (t, f) in [
+        (0.0, hz(27.0)),
+        (0.6, hz(31.0)),
+        (1.2, hz(36.0)),
+        (2.0, hz(43.0)),
+    ] {
         s.tone(&Tone {
             at: t,
             dur: 2.4,

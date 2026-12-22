@@ -58,7 +58,11 @@ fn co(a: [u8; 3]) -> Color {
 }
 /// Осветлить (k > 0) или затемнить (k < 0) цвет.
 fn tint(col: Color, k: f32) -> Color {
-    if k >= 0.0 { col.mix(&Color::WHITE, k.min(1.0)) } else { col.mix(&Color::BLACK, (-k).min(1.0)) }
+    if k >= 0.0 {
+        col.mix(&Color::WHITE, k.min(1.0))
+    } else {
+        col.mix(&Color::BLACK, (-k).min(1.0))
+    }
 }
 
 // ---------- геометрия ----------
@@ -70,19 +74,38 @@ fn hoof_leg(bm: &Mesh, len: f32, w: f32, fur: Color, hoof: Color, bend: f32) -> 
     let foot = Vec3::new(0.0, -len, bend);
     strut(&mut b, bm, Vec3::ZERO, knee, w * 1.25, fur);
     strut(&mut b, bm, knee, foot, w * 0.85, tint(fur, -0.2));
-    b.sized(bm, Vec3::new(0.0, -len + w * 0.4, bend + w * 0.5), Vec3::new(w * 1.2, w * 1.8, w * 2.1), hoof);
+    b.sized(
+        bm,
+        Vec3::new(0.0, -len + w * 0.4, bend + w * 0.5),
+        Vec3::new(w * 1.2, w * 1.8, w * 2.1),
+        hoof,
+    );
     b.build()
 }
 
 /// Хвост: растёт из начала координат по направлению `dir`, кончик другого цвета.
-fn tail_mesh(bm: &Mesh, sph: &Mesh, dir: Vec3, len: f32, w0: f32, w1: f32, droop: f32, fur: Color, tip: Color) -> Mesh {
+fn tail_mesh(
+    bm: &Mesh,
+    sph: &Mesh,
+    dir: Vec3,
+    len: f32,
+    w0: f32,
+    w1: f32,
+    droop: f32,
+    fur: Color,
+    tip: Color,
+) -> Mesh {
     let mut b = MeshBuf::new();
     let d = dir.normalize_or_zero() * len;
     let mid = d * 0.55 + Vec3::Y * (-droop * len * 0.4);
     let end = d + Vec3::Y * (-droop * len);
     strut(&mut b, bm, Vec3::ZERO, mid, w0, fur);
     strut(&mut b, bm, mid, end, w1, fur);
-    b.add(sph, Transform::from_translation(end).with_scale(Vec3::splat(w1 * 2.2)), tip);
+    b.add(
+        sph,
+        Transform::from_translation(end).with_scale(Vec3::splat(w1 * 2.2)),
+        tip,
+    );
     b.build()
 }
 
@@ -96,24 +119,92 @@ fn deer_body(coat: [u8; 3], male: bool, bm: &Mesh, sph: &Mesh, cone: &Mesh) -> M
     let ink = co(INK);
     let bone = c(214, 200, 172);
     // корпус: грудь шире, пояс уже
-    b.sized(bm, Vec3::new(0.0, 1.06, -0.06), Vec3::new(0.6, 0.66, 1.28), fur);
-    b.rot(bm, Vec3::new(0.0, 1.2, 0.42), Vec3::new(0.56, 0.6, 0.52), Quat::from_rotation_x(-0.24), fur);
-    b.add(sph, Transform::from_xyz(0.0, 1.06, -0.7).with_scale(Vec3::new(1.08, 1.14, 1.0)), fur);
-    b.sized(bm, Vec3::new(0.0, 0.76, -0.04), Vec3::new(0.5, 0.18, 1.12), light);
-    b.sized(bm, Vec3::new(0.0, 1.38, -0.1), Vec3::new(0.54, 0.14, 1.24), tint(fur, 0.08));
+    b.sized(
+        bm,
+        Vec3::new(0.0, 1.06, -0.06),
+        Vec3::new(0.6, 0.66, 1.28),
+        fur,
+    );
+    b.rot(
+        bm,
+        Vec3::new(0.0, 1.2, 0.42),
+        Vec3::new(0.56, 0.6, 0.52),
+        Quat::from_rotation_x(-0.24),
+        fur,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 1.06, -0.7).with_scale(Vec3::new(1.08, 1.14, 1.0)),
+        fur,
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, 0.76, -0.04),
+        Vec3::new(0.5, 0.18, 1.12),
+        light,
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, 1.38, -0.1),
+        Vec3::new(0.54, 0.14, 1.24),
+        tint(fur, 0.08),
+    );
     // белые поля на крупе
-    b.sized(bm, Vec3::new(0.0, 1.18, -0.98), Vec3::new(0.48, 0.4, 0.1), white);
+    b.sized(
+        bm,
+        Vec3::new(0.0, 1.18, -0.98),
+        Vec3::new(0.48, 0.4, 0.1),
+        white,
+    );
     // шея
-    strut(&mut b, bm, Vec3::new(0.0, 1.22, 0.48), Vec3::new(0.0, 1.78, 0.86), 0.3, fur);
+    strut(
+        &mut b,
+        bm,
+        Vec3::new(0.0, 1.22, 0.48),
+        Vec3::new(0.0, 1.78, 0.86),
+        0.3,
+        fur,
+    );
     // голова с тёмным рылом
-    b.rot(bm, Vec3::new(0.0, 1.9, 1.02), Vec3::new(0.24, 0.3, 0.6), Quat::from_rotation_x(-0.28), fur);
-    b.sized(bm, Vec3::new(0.0, 1.82, 1.3), Vec3::new(0.18, 0.16, 0.24), dark);
-    b.add(sph, Transform::from_xyz(0.0, 1.86, 1.42).with_scale(Vec3::splat(0.11)), ink);
+    b.rot(
+        bm,
+        Vec3::new(0.0, 1.9, 1.02),
+        Vec3::new(0.24, 0.3, 0.6),
+        Quat::from_rotation_x(-0.28),
+        fur,
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, 1.82, 1.3),
+        Vec3::new(0.18, 0.16, 0.24),
+        dark,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 1.86, 1.42).with_scale(Vec3::splat(0.11)),
+        ink,
+    );
     for sx in [-1.0f32, 1.0] {
         let ear = Quat::from_rotation_z(sx * 0.42) * Quat::from_rotation_x(-0.5);
-        b.rot(cone, Vec3::new(sx * 0.16, 2.02, 0.92), Vec3::new(0.2, 0.34, 0.12), ear, fur);
-        b.rot(cone, Vec3::new(sx * 0.16, 2.0, 0.92), Vec3::new(0.12, 0.2, 0.08), ear, tint(fur, -0.3));
-        b.add(sph, Transform::from_xyz(sx * 0.12, 1.96, 1.16).with_scale(Vec3::splat(0.075)), ink);
+        b.rot(
+            cone,
+            Vec3::new(sx * 0.16, 2.02, 0.92),
+            Vec3::new(0.2, 0.34, 0.12),
+            ear,
+            fur,
+        );
+        b.rot(
+            cone,
+            Vec3::new(sx * 0.16, 2.0, 0.92),
+            Vec3::new(0.12, 0.2, 0.08),
+            ear,
+            tint(fur, -0.3),
+        );
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.12, 1.96, 1.16).with_scale(Vec3::splat(0.075)),
+            ink,
+        );
     }
     // рога: ствол с тремя отростками
     if male {
@@ -123,9 +214,23 @@ fn deer_body(coat: [u8; 3], male: bool, bm: &Mesh, sph: &Mesh, cone: &Mesh) -> M
             strut(&mut b, bm, base, top, 0.08, bone);
             for (t, th) in [(0.34f32, 0.36f32), (0.6, 0.44), (0.84, 0.32)] {
                 let pv = base.lerp(top, t);
-                strut(&mut b, bm, pv, pv + Vec3::new(sx * th * 0.75, th, th * 0.45), 0.062, bone);
+                strut(
+                    &mut b,
+                    bm,
+                    pv,
+                    pv + Vec3::new(sx * th * 0.75, th, th * 0.45),
+                    0.062,
+                    bone,
+                );
             }
-            strut(&mut b, bm, top, top + Vec3::new(sx * 0.12, 0.28, -0.24), 0.062, bone);
+            strut(
+                &mut b,
+                bm,
+                top,
+                top + Vec3::new(sx * 0.12, 0.28, -0.24),
+                0.062,
+                bone,
+            );
         }
     }
     b.build()
@@ -137,17 +242,53 @@ fn hare_body(coat: [u8; 3], bm: &Mesh, sph: &Mesh) -> Mesh {
     let fur = co(coat);
     let dark = tint(fur, -0.22);
     let ink = co(INK);
-    b.add(sph, Transform::from_xyz(0.0, 0.3, -0.1).with_scale(Vec3::new(0.64, 0.58, 0.92)), fur);
-    b.add(sph, Transform::from_xyz(0.0, 0.36, 0.18).with_scale(Vec3::new(0.52, 0.5, 0.5)), fur);
-    b.add(sph, Transform::from_xyz(0.0, 0.44, 0.44).with_scale(Vec3::splat(0.34)), fur);
-    b.add(sph, Transform::from_xyz(0.0, 0.4, -0.56).with_scale(Vec3::splat(0.26)), dark);
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.3, -0.1).with_scale(Vec3::new(0.64, 0.58, 0.92)),
+        fur,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.36, 0.18).with_scale(Vec3::new(0.52, 0.5, 0.5)),
+        fur,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.44, 0.44).with_scale(Vec3::splat(0.34)),
+        fur,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.4, -0.56).with_scale(Vec3::splat(0.26)),
+        dark,
+    );
     for sx in [-1.0f32, 1.0] {
         let ear = Quat::from_rotation_z(sx * 0.2) * Quat::from_rotation_x(-0.3);
-        b.rot(bm, Vec3::new(sx * 0.07, 0.62, 0.4), Vec3::new(0.09, 0.36, 0.06), ear, fur);
-        b.rot(bm, Vec3::new(sx * 0.105, 0.82, 0.34), Vec3::new(0.085, 0.12, 0.058), ear, ink);
-        b.add(sph, Transform::from_xyz(sx * 0.1, 0.48, 0.55).with_scale(Vec3::splat(0.06)), ink);
+        b.rot(
+            bm,
+            Vec3::new(sx * 0.07, 0.62, 0.4),
+            Vec3::new(0.09, 0.36, 0.06),
+            ear,
+            fur,
+        );
+        b.rot(
+            bm,
+            Vec3::new(sx * 0.105, 0.82, 0.34),
+            Vec3::new(0.085, 0.12, 0.058),
+            ear,
+            ink,
+        );
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.1, 0.48, 0.55).with_scale(Vec3::splat(0.06)),
+            ink,
+        );
     }
-    b.add(sph, Transform::from_xyz(0.0, 0.42, 0.6).with_scale(Vec3::splat(0.07)), tint(fur, -0.5));
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.42, 0.6).with_scale(Vec3::splat(0.07)),
+        tint(fur, -0.5),
+    );
     b.build()
 }
 
@@ -158,15 +299,51 @@ fn fox_body(coat: [u8; 3], bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
     let dark = tint(fur, -0.5);
     let white = c(240, 236, 226);
     let ink = co(INK);
-    b.sized(bm, Vec3::new(0.0, 0.56, -0.04), Vec3::new(0.42, 0.4, 0.9), fur);
-    b.add(sph, Transform::from_xyz(0.0, 0.58, -0.5).with_scale(Vec3::new(0.46, 0.44, 0.42)), fur);
-    b.sized(bm, Vec3::new(0.0, 0.46, 0.24), Vec3::new(0.36, 0.28, 0.44), white);
+    b.sized(
+        bm,
+        Vec3::new(0.0, 0.56, -0.04),
+        Vec3::new(0.42, 0.4, 0.9),
+        fur,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.58, -0.5).with_scale(Vec3::new(0.46, 0.44, 0.42)),
+        fur,
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, 0.46, 0.24),
+        Vec3::new(0.36, 0.28, 0.44),
+        white,
+    );
     // голова
-    b.rot(bm, Vec3::new(0.0, 0.72, 0.5), Vec3::new(0.32, 0.3, 0.34), Quat::from_rotation_x(-0.16), fur);
-    b.rot(cone, Vec3::new(0.0, 0.68, 0.62), Vec3::new(0.2, 0.32, 0.2), Quat::from_rotation_x(PI / 2.0 - 0.08), ink);
+    b.rot(
+        bm,
+        Vec3::new(0.0, 0.72, 0.5),
+        Vec3::new(0.32, 0.3, 0.34),
+        Quat::from_rotation_x(-0.16),
+        fur,
+    );
+    b.rot(
+        cone,
+        Vec3::new(0.0, 0.68, 0.62),
+        Vec3::new(0.2, 0.32, 0.2),
+        Quat::from_rotation_x(PI / 2.0 - 0.08),
+        ink,
+    );
     for sx in [-1.0f32, 1.0] {
-        b.rot(cone, Vec3::new(sx * 0.11, 0.86, 0.46), Vec3::new(0.16, 0.24, 0.09), Quat::from_rotation_z(sx * 0.22), dark);
-        b.add(sph, Transform::from_xyz(sx * 0.11, 0.78, 0.6).with_scale(Vec3::splat(0.055)), ink);
+        b.rot(
+            cone,
+            Vec3::new(sx * 0.11, 0.86, 0.46),
+            Vec3::new(0.16, 0.24, 0.09),
+            Quat::from_rotation_z(sx * 0.22),
+            dark,
+        );
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.11, 0.78, 0.6).with_scale(Vec3::splat(0.055)),
+            ink,
+        );
     }
     b.build()
 }
@@ -179,17 +356,66 @@ fn wolf_body(coat: [u8; 3], bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
     let light = tint(fur, 0.3);
 
     let amber = c(226, 166, 58);
-    b.sized(bm, Vec3::new(0.0, 1.04, -0.08), Vec3::new(0.5, 0.52, 1.24), fur);
-    b.rot(bm, Vec3::new(0.0, 1.14, 0.38), Vec3::new(0.54, 0.46, 0.5), Quat::from_rotation_x(-0.14), cape);
-    b.add(sph, Transform::from_xyz(0.0, 0.98, -0.68).with_scale(Vec3::new(0.48, 0.5, 0.5)), fur);
-    b.sized(bm, Vec3::new(0.0, 0.78, -0.06), Vec3::new(0.42, 0.16, 1.06), light);
+    b.sized(
+        bm,
+        Vec3::new(0.0, 1.04, -0.08),
+        Vec3::new(0.5, 0.52, 1.24),
+        fur,
+    );
+    b.rot(
+        bm,
+        Vec3::new(0.0, 1.14, 0.38),
+        Vec3::new(0.54, 0.46, 0.5),
+        Quat::from_rotation_x(-0.14),
+        cape,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.98, -0.68).with_scale(Vec3::new(0.48, 0.5, 0.5)),
+        fur,
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, 0.78, -0.06),
+        Vec3::new(0.42, 0.16, 1.06),
+        light,
+    );
     // шея и голова
-    strut(&mut b, bm, Vec3::new(0.0, 1.16, 0.5), Vec3::new(0.0, 1.42, 0.86), 0.34, cape);
-    b.rot(bm, Vec3::new(0.0, 1.52, 1.04), Vec3::new(0.28, 0.3, 0.5), Quat::from_rotation_x(-0.1), fur);
-    b.rot(cone, Vec3::new(0.0, 1.46, 1.2), Vec3::new(0.18, 0.34, 0.18), Quat::from_rotation_x(PI / 2.0 - 0.1), tint(fur, -0.5));
+    strut(
+        &mut b,
+        bm,
+        Vec3::new(0.0, 1.16, 0.5),
+        Vec3::new(0.0, 1.42, 0.86),
+        0.34,
+        cape,
+    );
+    b.rot(
+        bm,
+        Vec3::new(0.0, 1.52, 1.04),
+        Vec3::new(0.28, 0.3, 0.5),
+        Quat::from_rotation_x(-0.1),
+        fur,
+    );
+    b.rot(
+        cone,
+        Vec3::new(0.0, 1.46, 1.2),
+        Vec3::new(0.18, 0.34, 0.18),
+        Quat::from_rotation_x(PI / 2.0 - 0.1),
+        tint(fur, -0.5),
+    );
     for sx in [-1.0f32, 1.0] {
-        b.rot(cone, Vec3::new(sx * 0.11, 1.66, 0.94), Vec3::new(0.16, 0.26, 0.1), Quat::from_rotation_z(sx * 0.2), cape);
-        b.add(sph, Transform::from_xyz(sx * 0.1, 1.58, 1.14).with_scale(Vec3::splat(0.062)), amber);
+        b.rot(
+            cone,
+            Vec3::new(sx * 0.11, 1.66, 0.94),
+            Vec3::new(0.16, 0.26, 0.1),
+            Quat::from_rotation_z(sx * 0.2),
+            cape,
+        );
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.1, 1.58, 1.14).with_scale(Vec3::splat(0.062)),
+            amber,
+        );
     }
     b.build()
 }
@@ -200,12 +426,35 @@ fn raven_body(bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
     let fur = co(RAVEN);
     let blue = tint(fur, 0.16).mix(&c(70, 92, 150), 0.35);
     let beak = c(66, 66, 74);
-    b.add(sph, Transform::from_xyz(0.0, 0.28, -0.02).with_scale(Vec3::new(0.5, 0.56, 1.0)), fur);
-    b.sized(bm, Vec3::new(0.0, 0.34, 0.02), Vec3::new(0.46, 0.34, 0.6), blue);
-    b.add(sph, Transform::from_xyz(0.0, 0.42, 0.3).with_scale(Vec3::splat(0.34)), fur);
-    b.rot(cone, Vec3::new(0.0, 0.4, 0.42), Vec3::new(0.1, 0.2, 0.1), Quat::from_rotation_x(PI / 2.0 - 0.1), beak);
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.28, -0.02).with_scale(Vec3::new(0.5, 0.56, 1.0)),
+        fur,
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, 0.34, 0.02),
+        Vec3::new(0.46, 0.34, 0.6),
+        blue,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.42, 0.3).with_scale(Vec3::splat(0.34)),
+        fur,
+    );
+    b.rot(
+        cone,
+        Vec3::new(0.0, 0.4, 0.42),
+        Vec3::new(0.1, 0.2, 0.1),
+        Quat::from_rotation_x(PI / 2.0 - 0.1),
+        beak,
+    );
     for sx in [-1.0f32, 1.0] {
-        b.add(sph, Transform::from_xyz(sx * 0.09, 0.46, 0.36).with_scale(Vec3::splat(0.07)), c(180, 190, 210));
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.09, 0.46, 0.36).with_scale(Vec3::splat(0.07)),
+            c(180, 190, 210),
+        );
     }
     b.build()
 }
@@ -213,8 +462,21 @@ fn raven_body(bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
 /// Крыло птицы: плоская лопасть от запястья вбок; `side` = +1 вправо, -1 влево.
 fn wing_mesh(bm: &Mesh, side: f32, len: f32, w: f32, col: Color) -> Mesh {
     let mut b = MeshBuf::new();
-    strut(&mut b, bm, Vec3::ZERO, Vec3::new(side * len * 0.55, 0.02, -0.02), w * 1.6, col);
-    b.rot(bm, Vec3::new(side * len * 0.78, 0.0, -0.07), Vec3::new(len * 0.52, w * 0.8, w * 3.4), Quat::from_rotation_y(side * 0.24), col);
+    strut(
+        &mut b,
+        bm,
+        Vec3::ZERO,
+        Vec3::new(side * len * 0.55, 0.02, -0.02),
+        w * 1.6,
+        col,
+    );
+    b.rot(
+        bm,
+        Vec3::new(side * len * 0.78, 0.0, -0.07),
+        Vec3::new(len * 0.52, w * 0.8, w * 3.4),
+        Quat::from_rotation_y(side * 0.24),
+        col,
+    );
     b.build()
 }
 
@@ -227,14 +489,48 @@ fn grouse_body(bull: bool, bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
     } else {
         (co(GROUSE), c(198, 178, 150), tint(co(GROUSE), -0.4))
     };
-    b.add(sph, Transform::from_xyz(0.0, 0.16, -0.02).with_scale(Vec3::new(0.4, 0.4, 0.52)), body);
-    b.add(sph, Transform::from_xyz(0.0, 0.17, 0.14).with_scale(Vec3::splat(0.3)), breast);
-    b.add(sph, Transform::from_xyz(0.0, 0.27, 0.2).with_scale(Vec3::splat(0.22)), if bull { ink } else { body });
-    b.rot(cone, Vec3::new(0.0, 0.26, 0.3), Vec3::new(0.07, 0.11, 0.07), Quat::from_rotation_x(PI / 2.0), c(212, 190, 120));
-    b.rot(bm, Vec3::new(0.0, 0.16, -0.3), Vec3::new(0.16, 0.05, 0.24), Quat::from_rotation_x(0.35), cap);
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.16, -0.02).with_scale(Vec3::new(0.4, 0.4, 0.52)),
+        body,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.17, 0.14).with_scale(Vec3::splat(0.3)),
+        breast,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.27, 0.2).with_scale(Vec3::splat(0.22)),
+        if bull { ink } else { body },
+    );
+    b.rot(
+        cone,
+        Vec3::new(0.0, 0.26, 0.3),
+        Vec3::new(0.07, 0.11, 0.07),
+        Quat::from_rotation_x(PI / 2.0),
+        c(212, 190, 120),
+    );
+    b.rot(
+        bm,
+        Vec3::new(0.0, 0.16, -0.3),
+        Vec3::new(0.16, 0.05, 0.24),
+        Quat::from_rotation_x(0.35),
+        cap,
+    );
     for sx in [-1.0f32, 1.0] {
-        b.add(sph, Transform::from_xyz(sx * 0.07, 0.3, 0.26).with_scale(Vec3::splat(0.05)), ink);
-        b.rot(bm, Vec3::new(sx * 0.12, 0.18, 0.0), Vec3::new(0.16, 0.05, 0.18), Quat::from_rotation_z(sx * 0.2), cap);
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.07, 0.3, 0.26).with_scale(Vec3::splat(0.05)),
+            ink,
+        );
+        b.rot(
+            bm,
+            Vec3::new(sx * 0.12, 0.18, 0.0),
+            Vec3::new(0.16, 0.05, 0.18),
+            Quat::from_rotation_z(sx * 0.2),
+            cap,
+        );
     }
     b.build()
 }
@@ -245,15 +541,58 @@ fn boar_body(coat: [u8; 3], bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
     let fur = co(coat);
     let dark = tint(fur, -0.4);
     let light = tint(fur, 0.25);
-    b.add(sph, Transform::from_xyz(0.0, 0.62, -0.05).with_scale(Vec3::new(0.8, 0.72, 1.2)), fur);
-    b.rot(bm, Vec3::new(0.0, 0.86, 0.08), Vec3::new(0.66, 0.32, 0.84), Quat::from_rotation_x(-0.12), dark);
-    b.sized(bm, Vec3::new(0.0, 0.56, 0.48), Vec3::new(0.62, 0.56, 0.52), fur);
-    b.rot(bm, Vec3::new(0.0, 0.64, 0.92), Vec3::new(0.42, 0.42, 0.5), Quat::from_rotation_x(-0.22), fur);
-    b.rot(cone, Vec3::new(0.0, 0.56, 1.2), Vec3::new(0.26, 0.3, 0.22), Quat::from_rotation_x(PI / 2.0 - 0.12), light);
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.62, -0.05).with_scale(Vec3::new(0.8, 0.72, 1.2)),
+        fur,
+    );
+    b.rot(
+        bm,
+        Vec3::new(0.0, 0.86, 0.08),
+        Vec3::new(0.66, 0.32, 0.84),
+        Quat::from_rotation_x(-0.12),
+        dark,
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, 0.56, 0.48),
+        Vec3::new(0.62, 0.56, 0.52),
+        fur,
+    );
+    b.rot(
+        bm,
+        Vec3::new(0.0, 0.64, 0.92),
+        Vec3::new(0.42, 0.42, 0.5),
+        Quat::from_rotation_x(-0.22),
+        fur,
+    );
+    b.rot(
+        cone,
+        Vec3::new(0.0, 0.56, 1.2),
+        Vec3::new(0.26, 0.3, 0.22),
+        Quat::from_rotation_x(PI / 2.0 - 0.12),
+        light,
+    );
     for sx in [-1.0f32, 1.0] {
-        b.rot(cone, Vec3::new(sx * 0.17, 0.88, 0.76), Vec3::new(0.14, 0.22, 0.08), Quat::from_rotation_z(sx * 0.3), dark);
-        b.rot(cone, Vec3::new(sx * 0.17, 0.6, 1.12), Vec3::new(0.05, 0.16, 0.05), Quat::from_rotation_x(0.5), c(232, 226, 206));
-        b.add(sph, Transform::from_xyz(sx * 0.15, 0.72, 1.0).with_scale(Vec3::splat(0.045)), co(INK));
+        b.rot(
+            cone,
+            Vec3::new(sx * 0.17, 0.88, 0.76),
+            Vec3::new(0.14, 0.22, 0.08),
+            Quat::from_rotation_z(sx * 0.3),
+            dark,
+        );
+        b.rot(
+            cone,
+            Vec3::new(sx * 0.17, 0.6, 1.12),
+            Vec3::new(0.05, 0.16, 0.05),
+            Quat::from_rotation_x(0.5),
+            c(232, 226, 206),
+        );
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.15, 0.72, 1.0).with_scale(Vec3::splat(0.045)),
+            co(INK),
+        );
     }
     b.build()
 }
@@ -264,15 +603,50 @@ fn bear_body(coat: [u8; 3], bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
     let fur = co(coat);
     let dark = tint(fur, -0.35);
     let light = tint(fur, 0.3);
-    b.add(sph, Transform::from_xyz(0.0, 1.06, 0.0).with_scale(Vec3::new(1.05, 1.0, 1.5)), fur);
-    b.add(sph, Transform::from_xyz(0.0, 1.36, 0.5).with_scale(Vec3::new(0.86, 0.72, 0.8)), dark);
-    b.sized(bm, Vec3::new(0.0, 0.74, 0.0), Vec3::new(0.84, 0.24, 1.2), light);
-    b.add(sph, Transform::from_xyz(0.0, 1.24, 1.0).with_scale(Vec3::new(0.74, 0.68, 0.72)), fur);
-    b.rot(cone, Vec3::new(0.0, 1.16, 1.34), Vec3::new(0.3, 0.34, 0.3), Quat::from_rotation_x(PI / 2.0), light);
-    b.add(sph, Transform::from_xyz(0.0, 1.18, 1.46).with_scale(Vec3::splat(0.1)), co(INK));
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 1.06, 0.0).with_scale(Vec3::new(1.05, 1.0, 1.5)),
+        fur,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 1.36, 0.5).with_scale(Vec3::new(0.86, 0.72, 0.8)),
+        dark,
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, 0.74, 0.0),
+        Vec3::new(0.84, 0.24, 1.2),
+        light,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 1.24, 1.0).with_scale(Vec3::new(0.74, 0.68, 0.72)),
+        fur,
+    );
+    b.rot(
+        cone,
+        Vec3::new(0.0, 1.16, 1.34),
+        Vec3::new(0.3, 0.34, 0.3),
+        Quat::from_rotation_x(PI / 2.0),
+        light,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 1.18, 1.46).with_scale(Vec3::splat(0.1)),
+        co(INK),
+    );
     for sx in [-1.0f32, 1.0] {
-        b.add(sph, Transform::from_xyz(sx * 0.32, 1.56, 0.9).with_scale(Vec3::splat(0.17)), dark);
-        b.add(sph, Transform::from_xyz(sx * 0.19, 1.32, 1.26).with_scale(Vec3::splat(0.07)), co(INK));
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.32, 1.56, 0.9).with_scale(Vec3::splat(0.17)),
+            dark,
+        );
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.19, 1.32, 1.26).with_scale(Vec3::splat(0.07)),
+            co(INK),
+        );
     }
     b.build()
 }
@@ -282,12 +656,34 @@ fn ermine_body(coat: [u8; 3], _bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
     let fur = co(coat);
     let ink = co(INK);
-    b.add(sph, Transform::from_xyz(0.0, 0.32, -0.04).with_scale(Vec3::new(0.36, 0.34, 0.96)), fur);
-    b.add(sph, Transform::from_xyz(0.0, 0.43, 0.26).with_scale(Vec3::new(0.34, 0.32, 0.34)), fur);
-    b.rot(cone, Vec3::new(0.0, 0.42, 0.45), Vec3::new(0.15, 0.2, 0.15), Quat::from_rotation_x(PI / 2.0), tint(fur, -0.25));
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.32, -0.04).with_scale(Vec3::new(0.36, 0.34, 0.96)),
+        fur,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.43, 0.26).with_scale(Vec3::new(0.34, 0.32, 0.34)),
+        fur,
+    );
+    b.rot(
+        cone,
+        Vec3::new(0.0, 0.42, 0.45),
+        Vec3::new(0.15, 0.2, 0.15),
+        Quat::from_rotation_x(PI / 2.0),
+        tint(fur, -0.25),
+    );
     for sx in [-1.0f32, 1.0] {
-        b.add(sph, Transform::from_xyz(sx * 0.13, 0.57, 0.28).with_scale(Vec3::new(0.1, 0.15, 0.07)), fur);
-        b.add(sph, Transform::from_xyz(sx * 0.1, 0.48, 0.42).with_scale(Vec3::splat(0.045)), ink);
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.13, 0.57, 0.28).with_scale(Vec3::new(0.1, 0.15, 0.07)),
+            fur,
+        );
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.1, 0.48, 0.42).with_scale(Vec3::splat(0.045)),
+            ink,
+        );
     }
     b.build()
 }
@@ -298,14 +694,47 @@ fn owl_body(coat: [u8; 3], bm: &Mesh, sph: &Mesh, cone: &Mesh) -> Mesh {
     let fur = co(coat);
     let dark = tint(fur, -0.38);
     let light = tint(fur, 0.38);
-    b.add(sph, Transform::from_xyz(0.0, 0.34, -0.02).with_scale(Vec3::new(0.64, 0.68, 1.0)), fur);
-    b.sized(bm, Vec3::new(0.0, 0.38, 0.08), Vec3::new(0.56, 0.3, 0.72), light);
-    b.add(sph, Transform::from_xyz(0.0, 0.64, 0.28).with_scale(Vec3::new(0.66, 0.58, 0.58)), fur);
-    b.rot(cone, Vec3::new(0.0, 0.58, 0.54), Vec3::new(0.12, 0.18, 0.12), Quat::from_rotation_x(PI / 2.0 - 0.15), c(60, 56, 52));
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.34, -0.02).with_scale(Vec3::new(0.64, 0.68, 1.0)),
+        fur,
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, 0.38, 0.08),
+        Vec3::new(0.56, 0.3, 0.72),
+        light,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.64, 0.28).with_scale(Vec3::new(0.66, 0.58, 0.58)),
+        fur,
+    );
+    b.rot(
+        cone,
+        Vec3::new(0.0, 0.58, 0.54),
+        Vec3::new(0.12, 0.18, 0.12),
+        Quat::from_rotation_x(PI / 2.0 - 0.15),
+        c(60, 56, 52),
+    );
     for sx in [-1.0f32, 1.0] {
-        b.rot(cone, Vec3::new(sx * 0.21, 0.9, 0.28), Vec3::new(0.15, 0.28, 0.1), Quat::from_rotation_z(sx * 0.36), dark);
-        b.add(sph, Transform::from_xyz(sx * 0.19, 0.7, 0.5).with_scale(Vec3::splat(0.115)), c(240, 170, 46));
-        b.add(sph, Transform::from_xyz(sx * 0.19, 0.7, 0.57).with_scale(Vec3::splat(0.06)), co(INK));
+        b.rot(
+            cone,
+            Vec3::new(sx * 0.21, 0.9, 0.28),
+            Vec3::new(0.15, 0.28, 0.1),
+            Quat::from_rotation_z(sx * 0.36),
+            dark,
+        );
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.19, 0.7, 0.5).with_scale(Vec3::splat(0.115)),
+            c(240, 170, 46),
+        );
+        b.add(
+            sph,
+            Transform::from_xyz(sx * 0.19, 0.7, 0.57).with_scale(Vec3::splat(0.06)),
+            co(INK),
+        );
     }
     b.build()
 }
@@ -315,8 +744,16 @@ fn bed_mound(coat: [u8; 3], sph: &Mesh, ico: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
     let fur = co(coat);
     let snow = tint(fur, 0.22);
-    b.add(ico, Transform::from_xyz(0.0, 0.16, 0.0).with_scale(Vec3::new(1.5, 0.8, 1.8)), fur);
-    b.add(sph, Transform::from_xyz(0.0, 0.34, -0.2).with_scale(Vec3::new(1.5, 0.8, 1.5)), snow);
+    b.add(
+        ico,
+        Transform::from_xyz(0.0, 0.16, 0.0).with_scale(Vec3::new(1.5, 0.8, 1.8)),
+        fur,
+    );
+    b.add(
+        sph,
+        Transform::from_xyz(0.0, 0.34, -0.2).with_scale(Vec3::new(1.5, 0.8, 1.5)),
+        snow,
+    );
     b.build()
 }
 
@@ -461,7 +898,12 @@ fn limb_spots(sp: u8) -> ([Vec3; 4], Vec3) {
             Vec3::new(0.0, 1.2, -0.84),
         ),
         SP_RAVEN => (
-            [Vec3::new(0.09, 0.32, -0.02), Vec3::new(-0.09, 0.32, -0.02), Vec3::ZERO, Vec3::ZERO],
+            [
+                Vec3::new(0.09, 0.32, -0.02),
+                Vec3::new(-0.09, 0.32, -0.02),
+                Vec3::ZERO,
+                Vec3::ZERO,
+            ],
             Vec3::new(0.0, 0.3, -0.3),
         ),
         SP_BOAR => (
@@ -483,7 +925,12 @@ fn limb_spots(sp: u8) -> ([Vec3; 4], Vec3) {
             Vec3::new(0.0, 1.05, -0.92),
         ),
         SP_OWL => (
-            [Vec3::new(0.14, 0.34, -0.04), Vec3::new(-0.14, 0.34, -0.04), Vec3::ZERO, Vec3::ZERO],
+            [
+                Vec3::new(0.14, 0.34, -0.04),
+                Vec3::new(-0.14, 0.34, -0.04),
+                Vec3::ZERO,
+                Vec3::ZERO,
+            ],
             Vec3::new(0.0, 0.32, -0.36),
         ),
         SP_ERMINE => (
@@ -618,34 +1065,107 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
     };
     let deer_leg: Vec<Handle<Mesh>> = [DEER_W, DEER_S]
         .iter()
-        .map(|&coat| meshes.add(hoof_leg(&bm, 0.98, 0.11, tint(co(coat), -0.5), co(INK), 0.07)))
+        .map(|&coat| {
+            meshes.add(hoof_leg(
+                &bm,
+                0.98,
+                0.11,
+                tint(co(coat), -0.5),
+                co(INK),
+                0.07,
+            ))
+        })
         .collect();
-    let deer_tail = meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, 0.3, -1.0), 0.3, 0.13, 0.17, 0.2, tint(co(DEER_W), -0.35), co(BELLY)));
+    let deer_tail = meshes.add(tail_mesh(
+        &bm,
+        &sph,
+        Vec3::new(0.0, 0.3, -1.0),
+        0.3,
+        0.13,
+        0.17,
+        0.2,
+        tint(co(DEER_W), -0.35),
+        co(BELLY),
+    ));
 
     // зайцы
-    let hare: Vec<Handle<Mesh>> = [HARE_W, HARE_G].iter().map(|&coat| meshes.add(hare_body(coat, &bm, &sph))).collect();
-    let hare_bed: Vec<Handle<Mesh>> = [HARE_W, HARE_G].iter().map(|&coat| meshes.add(bed_mound(coat, &sph, &ico))).collect();
+    let hare: Vec<Handle<Mesh>> = [HARE_W, HARE_G]
+        .iter()
+        .map(|&coat| meshes.add(hare_body(coat, &bm, &sph)))
+        .collect();
+    let hare_bed: Vec<Handle<Mesh>> = [HARE_W, HARE_G]
+        .iter()
+        .map(|&coat| meshes.add(bed_mound(coat, &sph, &ico)))
+        .collect();
 
     // лисы
-    let fox: Vec<Handle<Mesh>> = [FOX_R, FOX_P].iter().map(|&coat| meshes.add(fox_body(coat, &bm, &sph, &cone))).collect();
+    let fox: Vec<Handle<Mesh>> = [FOX_R, FOX_P]
+        .iter()
+        .map(|&coat| meshes.add(fox_body(coat, &bm, &sph, &cone)))
+        .collect();
     let fox_leg = meshes.add(hoof_leg(&bm, 0.5, 0.1, co(INK), co(INK), 0.03));
-    let fox_tail = meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, 0.12, -1.0), 0.66, 0.24, 0.38, 0.3, co(FOX_R), c(242, 238, 228)));
+    let fox_tail = meshes.add(tail_mesh(
+        &bm,
+        &sph,
+        Vec3::new(0.0, 0.12, -1.0),
+        0.66,
+        0.24,
+        0.38,
+        0.3,
+        co(FOX_R),
+        c(242, 238, 228),
+    ));
 
     // волки
-    let wolf: Vec<Handle<Mesh>> = [WOLF_G, WOLF_L].iter().map(|&coat| meshes.add(wolf_body(coat, &bm, &sph, &cone))).collect();
-    let wolf_leg = meshes.add(hoof_leg(&bm, 0.98, 0.13, tint(co(WOLF_G), -0.3), co(INK), 0.05));
-    let wolf_tail =
-        meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, -0.3, -1.0), 0.74, 0.2, 0.24, 0.5, tint(co(WOLF_G), -0.15), tint(co(WOLF_G), -0.6)));
+    let wolf: Vec<Handle<Mesh>> = [WOLF_G, WOLF_L]
+        .iter()
+        .map(|&coat| meshes.add(wolf_body(coat, &bm, &sph, &cone)))
+        .collect();
+    let wolf_leg = meshes.add(hoof_leg(
+        &bm,
+        0.98,
+        0.13,
+        tint(co(WOLF_G), -0.3),
+        co(INK),
+        0.05,
+    ));
+    let wolf_tail = meshes.add(tail_mesh(
+        &bm,
+        &sph,
+        Vec3::new(0.0, -0.3, -1.0),
+        0.74,
+        0.2,
+        0.24,
+        0.5,
+        tint(co(WOLF_G), -0.15),
+        tint(co(WOLF_G), -0.6),
+    ));
 
     // вороны
     let raven = meshes.add(raven_body(&bm, &sph, &cone));
     let wing_r = meshes.add(wing_mesh(&bm, 1.0, 0.62, 0.05, tint(co(RAVEN), 0.12)));
     let wing_l = meshes.add(wing_mesh(&bm, -1.0, 0.62, 0.05, co(RAVEN)));
-    let raven_tail = meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, -0.08, -1.0), 0.3, 0.15, 0.17, 0.04, tint(co(RAVEN), 0.08), tint(co(RAVEN), -0.2)));
+    let raven_tail = meshes.add(tail_mesh(
+        &bm,
+        &sph,
+        Vec3::new(0.0, -0.08, -1.0),
+        0.3,
+        0.15,
+        0.17,
+        0.04,
+        tint(co(RAVEN), 0.08),
+        tint(co(RAVEN), -0.2),
+    ));
 
     // мелкие стайки
-    let grouse = [meshes.add(grouse_body(false, &bm, &sph, &cone)), meshes.add(grouse_body(true, &bm, &sph, &cone))];
-    let grouse_bed = [meshes.add(bed_mound(GROUSE, &sph, &ico)), meshes.add(bed_mound(BULL, &sph, &ico))];
+    let grouse = [
+        meshes.add(grouse_body(false, &bm, &sph, &cone)),
+        meshes.add(grouse_body(true, &bm, &sph, &cone)),
+    ];
+    let grouse_bed = [
+        meshes.add(bed_mound(GROUSE, &sph, &ico)),
+        meshes.add(bed_mound(BULL, &sph, &ico)),
+    ];
 
     // --- стадо оленей у дальней кромки ---
     let herd = ring_point(rng, CLEAR_R + 40.0, FOREST_R - 70.0);
@@ -659,7 +1179,25 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
         let h = rng.range(0.9, 1.1);
         let body = deer[vid].clone();
         let lg: &Handle<Mesh> = &deer_leg[coat];
-        one(commands, art, rng, SP_DEER, 0, p, body.clone(), body, &[lg, lg, lg, lg], Some(&deer_tail), spd, CLEAR_R + 6.0, FOREST_R - 10.0, 0.9, h, 0.0, true);
+        one(
+            commands,
+            art,
+            rng,
+            SP_DEER,
+            0,
+            p,
+            body.clone(),
+            body,
+            &[lg, lg, lg, lg],
+            Some(&deer_tail),
+            spd,
+            CLEAR_R + 6.0,
+            FOREST_R - 10.0,
+            0.9,
+            h,
+            0.0,
+            true,
+        );
     }
 
     // --- зайцы россыпью по всему лесу ---
@@ -671,7 +1209,25 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
         let h = rng.range(0.66, 0.86);
         let body = hare[v].clone();
         let bed = hare_bed[v].clone();
-        one(commands, art, rng, SP_HARE, 0, p, body, bed, &[], None, spd, CLEAR_R + 10.0, FOREST_R - 6.0, 0.32, h, 0.0, false);
+        one(
+            commands,
+            art,
+            rng,
+            SP_HARE,
+            0,
+            p,
+            body,
+            bed,
+            &[],
+            None,
+            spd,
+            CLEAR_R + 10.0,
+            FOREST_R - 6.0,
+            0.32,
+            h,
+            0.0,
+            false,
+        );
     }
 
     // --- лисы вдоль кромки леса ---
@@ -683,7 +1239,25 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
         let h = rng.range(0.8, 0.96);
         let body = fox[v].clone();
         let fl: &Handle<Mesh> = &fox_leg;
-        one(commands, art, rng, SP_FOX, 0, p, body.clone(), body, &[fl, fl, fl, fl], Some(&fox_tail), spd, CLEAR_R + 8.0, FOREST_R - 20.0, 0.5, h, 0.0, false);
+        one(
+            commands,
+            art,
+            rng,
+            SP_FOX,
+            0,
+            p,
+            body.clone(),
+            body,
+            &[fl, fl, fl, fl],
+            Some(&fox_tail),
+            spd,
+            CLEAR_R + 8.0,
+            FOREST_R - 20.0,
+            0.5,
+            h,
+            0.0,
+            false,
+        );
     }
 
     // --- стая волков у дальней границы ---
@@ -696,7 +1270,25 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
         let h = rng.range(0.82, 0.98);
         let body = wolf[v].clone();
         let wl: &Handle<Mesh> = &wolf_leg;
-        one(commands, art, rng, SP_WOLF, 0, p, body.clone(), body, &[wl, wl, wl, wl], Some(&wolf_tail), spd, CLEAR_R + 6.0, FOREST_R - 6.0, 0.75, h, 0.0, true);
+        one(
+            commands,
+            art,
+            rng,
+            SP_WOLF,
+            0,
+            p,
+            body.clone(),
+            body,
+            &[wl, wl, wl, wl],
+            Some(&wolf_tail),
+            spd,
+            CLEAR_R + 6.0,
+            FOREST_R - 6.0,
+            0.75,
+            h,
+            0.0,
+            true,
+        );
     }
 
     // --- вороны: половина кружит над городом, половина ходит по снегу ---
@@ -713,7 +1305,25 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
         let alt = if air { rng.range(22.0, 38.0) } else { 0.0 };
         let wr: &Handle<Mesh> = &wing_r;
         let wg: &Handle<Mesh> = &wing_l;
-        one(commands, art, rng, SP_RAVEN, (i % 2) as u8, p, raven.clone(), raven.clone(), &[wr, wg], Some(&raven_tail), spd, CLEAR_R + 4.0, FOREST_R - 10.0, 0.22, h, alt, false);
+        one(
+            commands,
+            art,
+            rng,
+            SP_RAVEN,
+            (i % 2) as u8,
+            p,
+            raven.clone(),
+            raven.clone(),
+            &[wr, wg],
+            Some(&raven_tail),
+            spd,
+            CLEAR_R + 4.0,
+            FOREST_R - 10.0,
+            0.22,
+            h,
+            alt,
+            false,
+        );
     }
 
     // --- куропатки и снегири: стайки по 3-5 в кустах ---
@@ -729,14 +1339,49 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
             let h = rng.range(0.9, 1.15);
             let body = grouse[v].clone();
             let bed = grouse_bed[v].clone();
-            one(commands, art, rng, SP_GROUSE, f as u8, p, body, bed, &[], None, spd, CLEAR_R + 9.0, FOREST_R - 15.0, 0.2, h, 0.0, false);
+            one(
+                commands,
+                art,
+                rng,
+                SP_GROUSE,
+                f as u8,
+                p,
+                body,
+                bed,
+                &[],
+                None,
+                spd,
+                CLEAR_R + 9.0,
+                FOREST_R - 15.0,
+                0.2,
+                h,
+                0.0,
+                false,
+            );
         }
     }
 
     // --- кабаны: плотное стадо в чаще, волков не боятся ---
     let boar = meshes.add(boar_body(BOAR, &bm, &sph, &cone));
-    let boar_leg = meshes.add(hoof_leg(&bm, 0.56, 0.14, tint(co(BOAR), -0.45), co(INK), 0.05));
-    let boar_tail = meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, 0.1, -1.0), 0.24, 0.08, 0.06, 0.8, tint(co(BOAR), -0.2), co(INK)));
+    let boar_leg = meshes.add(hoof_leg(
+        &bm,
+        0.56,
+        0.14,
+        tint(co(BOAR), -0.45),
+        co(INK),
+        0.05,
+    ));
+    let boar_tail = meshes.add(tail_mesh(
+        &bm,
+        &sph,
+        Vec3::new(0.0, 0.1, -1.0),
+        0.24,
+        0.08,
+        0.06,
+        0.8,
+        tint(co(BOAR), -0.2),
+        co(INK),
+    ));
     let boar_herd = ring_point(rng, CLEAR_R + 34.0, FOREST_R - 80.0);
     for _ in 0..(6 + (rng.f() * 4.0) as usize) {
         let off = Vec2::new(rng.range(-13.0, 13.0), rng.range(-13.0, 13.0));
@@ -744,41 +1389,138 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
         let spd = rng.range(1.5, 2.1);
         let h = rng.range(0.86, 1.06);
         let bl: &Handle<Mesh> = &boar_leg;
-        one(commands, art, rng, SP_BOAR, 0, p, boar.clone(), boar.clone(), &[bl, bl, bl, bl], Some(&boar_tail), spd, CLEAR_R + 10.0, FOREST_R - 12.0, 0.72, h, 0.0, true);
+        one(
+            commands,
+            art,
+            rng,
+            SP_BOAR,
+            0,
+            p,
+            boar.clone(),
+            boar.clone(),
+            &[bl, bl, bl, bl],
+            Some(&boar_tail),
+            spd,
+            CLEAR_R + 10.0,
+            FOREST_R - 12.0,
+            0.72,
+            h,
+            0.0,
+            true,
+        );
     }
 
     // --- медведи: одиночки в глуши, сами охотятся на оленей и кабанов ---
     let bear = meshes.add(bear_body(BEAR, &bm, &sph, &cone));
-    let bear_leg = meshes.add(hoof_leg(&bm, 0.9, 0.25, tint(co(BEAR), -0.35), co(INK), 0.07));
-    let bear_tail =
-        meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, 0.1, -1.0), 0.22, 0.16, 0.14, 0.0, tint(co(BEAR), -0.2), tint(co(BEAR), -0.2)));
+    let bear_leg = meshes.add(hoof_leg(
+        &bm,
+        0.9,
+        0.25,
+        tint(co(BEAR), -0.35),
+        co(INK),
+        0.07,
+    ));
+    let bear_tail = meshes.add(tail_mesh(
+        &bm,
+        &sph,
+        Vec3::new(0.0, 0.1, -1.0),
+        0.22,
+        0.16,
+        0.14,
+        0.0,
+        tint(co(BEAR), -0.2),
+        tint(co(BEAR), -0.2),
+    ));
     for _ in 0..3 {
         let spot = ring_point(rng, FOREST_R - 115.0, FOREST_R - 36.0);
         let p = clamp_band(rng, spot, CLEAR_R + 30.0, FOREST_R - 18.0);
         let spd = rng.range(1.7, 2.3);
         let h = rng.range(0.96, 1.14);
         let wl: &Handle<Mesh> = &bear_leg;
-        one(commands, art, rng, SP_BEAR, 0, p, bear.clone(), bear.clone(), &[wl, wl, wl, wl], Some(&bear_tail), spd, CLEAR_R + 18.0, FOREST_R - 14.0, 1.15, h, 0.0, true);
+        one(
+            commands,
+            art,
+            rng,
+            SP_BEAR,
+            0,
+            p,
+            bear.clone(),
+            bear.clone(),
+            &[wl, wl, wl, wl],
+            Some(&bear_tail),
+            spd,
+            CLEAR_R + 18.0,
+            FOREST_R - 14.0,
+            1.15,
+            h,
+            0.0,
+            true,
+        );
     }
 
     // --- горностаи: юркие белые хищники, гоняют зайцев и куропаток ---
     let erm = meshes.add(ermine_body(ERMINE, &bm, &sph, &cone));
-    let erm_leg = meshes.add(hoof_leg(&bm, 0.3, 0.075, co(ERMINE), tint(co(ERMINE), -0.3), 0.03));
-    let erm_tail = meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, 0.05, -1.0), 0.44, 0.1, 0.09, 0.12, co(ERMINE), co(INK)));
+    let erm_leg = meshes.add(hoof_leg(
+        &bm,
+        0.3,
+        0.075,
+        co(ERMINE),
+        tint(co(ERMINE), -0.3),
+        0.03,
+    ));
+    let erm_tail = meshes.add(tail_mesh(
+        &bm,
+        &sph,
+        Vec3::new(0.0, 0.05, -1.0),
+        0.44,
+        0.1,
+        0.09,
+        0.12,
+        co(ERMINE),
+        co(INK),
+    ));
     for _ in 0..(7 + (rng.f() * 4.0) as usize) {
         let spot = ring_point(rng, CLEAR_R + 12.0, FOREST_R - 30.0);
         let p = clamp_band(rng, spot, CLEAR_R + 8.0, FOREST_R - 16.0);
         let spd = rng.range(2.8, 3.7);
         let h = rng.range(0.74, 0.96);
         let el: &Handle<Mesh> = &erm_leg;
-        one(commands, art, rng, SP_ERMINE, 0, p, erm.clone(), erm.clone(), &[el, el, el, el], Some(&erm_tail), spd, CLEAR_R + 8.0, FOREST_R - 14.0, 0.3, h, 0.0, false);
+        one(
+            commands,
+            art,
+            rng,
+            SP_ERMINE,
+            0,
+            p,
+            erm.clone(),
+            erm.clone(),
+            &[el, el, el, el],
+            Some(&erm_tail),
+            spd,
+            CLEAR_R + 8.0,
+            FOREST_R - 14.0,
+            0.3,
+            h,
+            0.0,
+            false,
+        );
     }
 
     // --- филины: ночные птицы над кромкой леса ---
     let owl = meshes.add(owl_body(OWL_D, &bm, &sph, &cone));
     let owl_wr = meshes.add(wing_mesh(&bm, 1.0, 0.92, 0.08, tint(co(OWL_D), 0.16)));
     let owl_wl = meshes.add(wing_mesh(&bm, -1.0, 0.92, 0.08, tint(co(OWL_D), 0.06)));
-    let owl_tail = meshes.add(tail_mesh(&bm, &sph, Vec3::new(0.0, -0.06, -1.0), 0.36, 0.2, 0.24, 0.02, tint(co(OWL_D), -0.1), tint(co(OWL_D), -0.32)));
+    let owl_tail = meshes.add(tail_mesh(
+        &bm,
+        &sph,
+        Vec3::new(0.0, -0.06, -1.0),
+        0.36,
+        0.2,
+        0.24,
+        0.02,
+        tint(co(OWL_D), -0.1),
+        tint(co(OWL_D), -0.32),
+    ));
     for i in 0..4 {
         let p = ring_point(rng, CLEAR_R + 22.0, FOREST_R - 46.0);
         let spd = rng.range(5.4, 7.2);
@@ -786,7 +1528,25 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
         let alt = rng.range(15.0, 27.0);
         let wr: &Handle<Mesh> = &owl_wr;
         let wg: &Handle<Mesh> = &owl_wl;
-        one(commands, art, rng, SP_OWL, (i % 2) as u8, p, owl.clone(), owl.clone(), &[wr, wg], Some(&owl_tail), spd, CLEAR_R + 12.0, FOREST_R - 14.0, 0.3, h, alt, false);
+        one(
+            commands,
+            art,
+            rng,
+            SP_OWL,
+            (i % 2) as u8,
+            p,
+            owl.clone(),
+            owl.clone(),
+            &[wr, wg],
+            Some(&owl_tail),
+            spd,
+            CLEAR_R + 12.0,
+            FOREST_R - 14.0,
+            0.3,
+            h,
+            alt,
+            false,
+        );
     }
 }
 
@@ -794,7 +1554,18 @@ pub fn spawn_fauna(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art
 
 /// Снежный фонтанчик от рванувшего зверя.
 fn kick(commands: &mut Commands, art: &Art, at: Vec3) {
-    puff(commands, art, at + Vec3::Y * 0.25, Vec3::new(0.0, 1.2, 0.0), 0.5, 0.8, 2.4, 0.3, false, false);
+    puff(
+        commands,
+        art,
+        at + Vec3::Y * 0.25,
+        Vec3::new(0.0, 1.2, 0.0),
+        0.5,
+        0.8,
+        2.4,
+        0.3,
+        false,
+        false,
+    );
 }
 
 /// Новый замысел: состояние, сколько его держать и куда идти.
@@ -1018,7 +1789,11 @@ pub fn animals(
     anch.resize(N_ANCHORS, Anchor::default());
     for (a, tr, _) in q.iter() {
         let p = Vec2::new(tr.translation.x, tr.translation.z);
-        snap.push(Probe { p, y: tr.translation.y, sp: a.sp });
+        snap.push(Probe {
+            p,
+            y: tr.translation.y,
+            sp: a.sp,
+        });
         let k = slot_of(a.sp, a.grp);
         anch[k].p += p;
         anch[k].n += 1.0;
@@ -1062,7 +1837,12 @@ pub fn animals(
         }
 
         // --- огни города: разворот наружу ---
-        let keep = FIRE_R + if matches!(a.sp, SP_WOLF | SP_BEAR) { 14.0 } else { 0.0 };
+        let keep = FIRE_R
+            + if matches!(a.sp, SP_WOLF | SP_BEAR) {
+                14.0
+            } else {
+                0.0
+            };
         if !air && bright && r < keep {
             let away = if r > 1.0 { p / r } else { Vec2::new(0.0, 1.0) };
             a.tgt = clamp_band_raw(away * (keep + 20.0), a.rmin, a.rmax);
@@ -1106,7 +1886,11 @@ pub fn animals(
         let mut vel = a.vel;
         if v > 0.02 && dist > 0.4 {
             // короткий упреждающий луч: обходим дома и костры
-            let aim = if air { a.tgt } else { blockers.avoid(p, p + to / dist * 5.0, a.rad) };
+            let aim = if air {
+                a.tgt
+            } else {
+                blockers.avoid(p, p + to / dist * 5.0, a.rad)
+            };
             let want = (aim - p).normalize_or_zero() * v;
             vel += (want - vel) * (dt * 5.0).min(1.0);
         } else {
@@ -1117,7 +1901,11 @@ pub fn animals(
         if !air {
             np = blockers.push_out(np, a.rad * 0.6);
             // в бурю волки подступают к самой кромке города
-            let lo = if a.sp == SP_WOLF && storm { (a.rmin - 12.0).max(CLEAR_R + 2.0) } else { a.rmin };
+            let lo = if a.sp == SP_WOLF && storm {
+                (a.rmin - 12.0).max(CLEAR_R + 2.0)
+            } else {
+                a.rmin
+            };
             np = clamp_band_raw(np, lo, a.rmax);
         }
         tr.translation.x = np.x;
@@ -1141,20 +1929,32 @@ pub fn animals(
         let bed = a.st == ST_BED && small;
         tr.rotation = Quat::from_rotation_y(a.yaw)
             * if flyer {
-                Quat::from_rotation_z(if air { (-dy * 2.4).clamp(-0.7, 0.7) } else { 0.0 })
+                Quat::from_rotation_z(if air {
+                    (-dy * 2.4).clamp(-0.7, 0.7)
+                } else {
+                    0.0
+                })
             } else {
                 Quat::from_rotation_x(-0.15 * a.alarm + 0.1 * crouch)
             };
 
         let ground = terrain_h(np.x, np.y);
         let gait = t * gait_rate(a.sp) + a.phase;
-        let amp = if a.st == ST_BED { 0.0 } else { (speed / a.spd.max(0.1)).min(1.4) };
+        let amp = if a.st == ST_BED {
+            0.0
+        } else {
+            (speed / a.spd.max(0.1)).min(1.4)
+        };
         let hop = if a.sp == SP_HARE {
             ops::sin(gait * 1.5).abs().powi(2) * 0.4 * amp
         } else if a.sp == SP_GROUSE {
             (0.05 * ops::sin(gait * 3.0).abs() + if moving { 0.05 } else { 0.0 }) * amp
         } else if flyer {
-            if air { 0.0 } else { 0.03 * ops::sin(gait * 2.2).abs() * amp }
+            if air {
+                0.0
+            } else {
+                0.03 * ops::sin(gait * 2.2).abs() * amp
+            }
         } else {
             0.05 * ops::sin(gait).abs() * amp
         };
@@ -1164,7 +1964,11 @@ pub fn animals(
             _ => 0.045,
         };
         tr.translation.y = ground - sink + hop + if air { a.fly } else { 0.0 };
-        tr.scale = Vec3::new(a.h, a.h * (1.0 - crouch * if small { 0.34 } else { 0.26 }), a.h);
+        tr.scale = Vec3::new(
+            a.h,
+            a.h * (1.0 - crouch * if small { 0.34 } else { 0.26 }),
+            a.h,
+        );
 
         // подменяем мешок только у мелочи: без ног children там нет
         if small {
@@ -1176,14 +1980,24 @@ pub fn animals(
 
         // --- конечности ---
         for k in 0..4 {
-            let Ok(mut ltr) = legs.get_mut(a.legs[k]) else { continue };
+            let Ok(mut ltr) = legs.get_mut(a.legs[k]) else {
+                continue;
+            };
             if flyer {
                 let side = if k == 0 { 1.0 } else { -1.0 };
-                let beat = if air { ops::sin(t * 6.2 + a.phase) } else { 0.14 };
+                let beat = if air {
+                    ops::sin(t * 6.2 + a.phase)
+                } else {
+                    0.14
+                };
                 ltr.rotation = Quat::from_rotation_z(side * beat * 0.85);
             } else {
                 let ph = if k == 0 || k == 3 { 0.0 } else { PI };
-                let sw = if a.st == ST_BED { -1.1 } else { ops::sin(gait + ph) * amp * 0.6 };
+                let sw = if a.st == ST_BED {
+                    -1.1
+                } else {
+                    ops::sin(gait + ph) * amp * 0.6
+                };
                 ltr.rotation = Quat::from_rotation_x(sw);
             }
         }

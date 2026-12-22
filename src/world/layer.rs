@@ -99,7 +99,9 @@ impl SnowLayer {
         Some((u as usize, v as usize, u.fract(), v.fract()))
     }
     fn sample(&self, grid: &[f32], x: f32, z: f32) -> f32 {
-        let Some((ix, iz, fx, fz)) = self.frac(x, z) else { return 0.0 };
+        let Some((ix, iz, fx, fz)) = self.frac(x, z) else {
+            return 0.0;
+        };
         let g = |dx: usize, dz: usize| grid[(iz + dz) * NC + ix + dx];
         let a = g(0, 0) + (g(1, 0) - g(0, 0)) * fx;
         let b = g(0, 1) + (g(1, 1) - g(0, 1)) * fx;
@@ -150,7 +152,10 @@ impl SnowLayer {
                 if ix < 0 || iz < 0 || ix >= NC as i32 || iz >= NC as i32 {
                     continue;
                 }
-                let p = Vec2::new(-HALF + (ix as f32 + 0.5) * CELL, -HALF + (iz as f32 + 0.5) * CELL);
+                let p = Vec2::new(
+                    -HALF + (ix as f32 + 0.5) * CELL,
+                    -HALF + (iz as f32 + 0.5) * CELL,
+                );
                 let k = 1.0 - (p.distance(at) / radius).clamp(0.0, 1.0);
                 if k > 0.0 {
                     let i = iz as usize * NC + ix as usize;
@@ -165,7 +170,13 @@ impl SnowLayer {
     fn pack_at(&mut self, p: Vec2, amount: f32) {
         let ix = ((p.x + HALF) / CELL) as i32;
         let iz = ((p.y + HALF) / CELL) as i32;
-        for (dx, dz, w) in [(0, 0, 1.0f32), (1, 0, 0.35), (-1, 0, 0.35), (0, 1, 0.35), (0, -1, 0.35)] {
+        for (dx, dz, w) in [
+            (0, 0, 1.0f32),
+            (1, 0, 0.35),
+            (-1, 0, 0.35),
+            (0, 1, 0.35),
+            (0, -1, 0.35),
+        ] {
             let (x, z) = (ix + dx, iz + dz);
             if x < 0 || z < 0 || x >= NC as i32 || z >= NC as i32 {
                 continue;
@@ -225,7 +236,10 @@ impl SnowLayer {
                 idx.extend_from_slice(&[a, d, b, b, d, e]);
             }
         }
-        let mut m = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default());
+        let mut m = Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::default(),
+        );
         m.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
         m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nor);
         m.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);
@@ -288,7 +302,11 @@ pub fn snow_layer(
     }
 
     let paused = hud.screen == Screen::Play && s.speed == 0;
-    let dt = if paused { 0.0 } else { time.delta_secs().min(0.1) };
+    let dt = if paused {
+        0.0
+    } else {
+        time.delta_secs().min(0.1)
+    };
     if dt > 0.0 {
         for tr in &citizens {
             let p = Vec2::new(tr.translation.x, tr.translation.z);
@@ -424,16 +442,40 @@ pub struct Shovel;
 
 pub fn shovel_mesh(bm: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
-    b.sized(bm, Vec3::new(0.0, -0.3, 0.0), Vec3::new(0.05, 1.15, 0.05), c(126, 90, 56));
-    b.sized(bm, Vec3::new(0.0, 0.3, 0.0), Vec3::new(0.2, 0.05, 0.05), c(126, 90, 56));
-    b.sized(bm, Vec3::new(0.0, -0.98, 0.04), Vec3::new(0.3, 0.34, 0.035), c(150, 158, 172));
-    b.sized(bm, Vec3::new(0.0, -0.8, 0.02), Vec3::new(0.1, 0.1, 0.05), c(100, 106, 120));
+    b.sized(
+        bm,
+        Vec3::new(0.0, -0.3, 0.0),
+        Vec3::new(0.05, 1.15, 0.05),
+        c(126, 90, 56),
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, 0.3, 0.0),
+        Vec3::new(0.2, 0.05, 0.05),
+        c(126, 90, 56),
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, -0.98, 0.04),
+        Vec3::new(0.3, 0.34, 0.035),
+        c(150, 158, 172),
+    );
+    b.sized(
+        bm,
+        Vec3::new(0.0, -0.8, 0.02),
+        Vec3::new(0.1, 0.1, 0.05),
+        c(100, 106, 120),
+    );
     b.build()
 }
 
 /// Сколько чистильщиков нужно при такой глубине: 0 пока снега мало, до 5 в самые глубокие зимы.
 fn want_cleaners(depth: f32) -> usize {
-    if depth < 0.16 { 0 } else { (1.0 + depth / 0.3).floor().min(5.0) as usize }
+    if depth < 0.16 {
+        0
+    } else {
+        (1.0 + depth / 0.3).floor().min(5.0) as usize
+    }
 }
 
 /// Лучшее место для расчистки среди нескольких случайных: захламлённое, утоптанное, у построек.
@@ -443,8 +485,13 @@ fn pick_spot(rng: &mut Rng, layer: &SnowLayer, blocks: &Blockers) -> Vec2 {
         let a = rng.f() * TAU;
         let r = 6.0 + rng.f() * (RADII[3] + 4.0);
         let p = Vec2::new(a.cos(), a.sin()) * r;
-        let near_home = layer.zones.iter().any(|(c, _, k)| *k > 0.5 && c.distance(p) < 7.5);
-        let score = (1.0 - layer.cleared(p)) * (0.7 + 0.8 * layer.trampled(p) + if near_home { 0.6 } else { 0.0 }) + rng.f() * 0.15;
+        let near_home = layer
+            .zones
+            .iter()
+            .any(|(c, _, k)| *k > 0.5 && c.distance(p) < 7.5);
+        let score = (1.0 - layer.cleared(p))
+            * (0.7 + 0.8 * layer.trampled(p) + if near_home { 0.6 } else { 0.0 })
+            + rng.f() * 0.15;
         if score > best.1 {
             best = (p, score);
         }
@@ -472,7 +519,11 @@ pub fn cleaners(
         commands.entity(e).remove::<Cleaner>();
     }
     let paused = hud.screen == Screen::Play && s.speed == 0;
-    let dt = if paused { 0.0 } else { time.delta_secs().min(0.1) };
+    let dt = if paused {
+        0.0
+    } else {
+        time.delta_secs().min(0.1)
+    };
     let need = want_cleaners(layer.depth);
     let have = q.iter().filter(|(_, _, _, c)| c.is_some()).count();
     let t = time.elapsed_secs();
@@ -512,7 +563,18 @@ pub fn cleaners(
                 if cl.puff <= 0.0 {
                     cl.puff = 0.4;
                     let p = Vec3::new(here.x + 0.5, tr.translation.y + 0.5, here.y + 0.4);
-                    super::fire::puff(&mut commands, &art, p, Vec3::new(rng.range(-0.6, 0.6), 1.6, rng.range(-0.6, 0.6)), 1.1, 0.5, 1.4, 0.55, false, false);
+                    super::fire::puff(
+                        &mut commands,
+                        &art,
+                        p,
+                        Vec3::new(rng.range(-0.6, 0.6), 1.6, rng.range(-0.6, 0.6)),
+                        1.1,
+                        0.5,
+                        1.4,
+                        0.55,
+                        false,
+                        false,
+                    );
                 }
                 if cl.prog > 3.4 {
                     cl.target = pick_spot(&mut rng, &layer, &blocks);
@@ -533,13 +595,20 @@ pub fn cleaners(
                     .spawn((
                         Mesh3d(art.m.shovel.clone()),
                         MeshMaterial3d(art.solid.clone()),
-                        Transform::from_xyz(0.34 * h, 0.95 * h, 0.32 * h).with_rotation(Quat::from_rotation_x(-0.5)).with_scale(Vec3::splat(h)),
+                        Transform::from_xyz(0.34 * h, 0.95 * h, 0.32 * h)
+                            .with_rotation(Quat::from_rotation_x(-0.5))
+                            .with_scale(Vec3::splat(h)),
                         Shovel,
                     ))
                     .id();
                 commands.entity(e).add_child(shovel);
                 let target = pick_spot(&mut rng, &layer, &blocks);
-                commands.entity(e).insert(Cleaner { target, prog: 0.0, puff: 0.3, shovel });
+                commands.entity(e).insert(Cleaner {
+                    target,
+                    prog: 0.0,
+                    puff: 0.3,
+                    shovel,
+                });
             }
         }
     }

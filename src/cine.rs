@@ -2,9 +2,9 @@
 //! улучшение и открытие нового. На время сцены камерой управляет она сама, интерфейс
 //! и симуляция остаются как были (пролог ставит игру на паузу до своего конца).
 use crate::world::{Kind, N_PLOTS, Plots, kind_name, plot_pos};
-use frostbound::i18n::tr;
 use crate::{Hud, Screen, Sess};
 use bevy::prelude::*;
+use frostbound::i18n::tr;
 use frostbound::sim::{BLD_INFO, UPGRADES};
 
 #[derive(Clone)]
@@ -28,8 +28,24 @@ pub struct Cine {
     pub intro: bool,
 }
 
-pub fn shot(title: &str, text: &str, target: Vec2, yaw: f32, pitch: f32, dist: f32, dur: f32) -> Shot {
-    Shot { title: title.into(), text: text.into(), yaw, pitch, dist, target, dur }
+pub fn shot(
+    title: &str,
+    text: &str,
+    target: Vec2,
+    yaw: f32,
+    pitch: f32,
+    dist: f32,
+    dur: f32,
+) -> Shot {
+    Shot {
+        title: title.into(),
+        text: text.into(),
+        yaw,
+        pitch,
+        dist,
+        target,
+        dur,
+    }
 }
 
 impl Cine {
@@ -53,11 +69,51 @@ impl Cine {
 /// Субтитры старта — только английские, независимо от языка интерфейса.
 pub fn intro() -> Vec<Shot> {
     vec![
-        shot("FROSTBOUND", "Winter never ended. One by one, the cities went dark.", Vec2::new(0.0, 8.0), -0.9, 0.40, 134.0, 4.3),
-        shot("The Last Generator", "You arrived with what you could carry. The generator is cold — the fire is not lit yet.", Vec2::ZERO, -0.55, 0.28, 23.0, 4.6),
-        shot("Sixty Survivors", "You have wood, food and sixty days. What comes after is your call.", Vec2::ZERO, 0.5, 0.22, 33.0, 4.4),
-        shot("Rebuild the Town", "Mines give coal, sawmills give wood, hunters give food. Insulation opens new plots.", Vec2::ZERO, 1.5, 0.50, 64.0, 4.6),
-        shot("Five Storms", "The storms come one after another. Keep the fire lit, keep your people alive — and the town holds.", Vec2::ZERO, -0.9, 0.58, 104.0, 4.7),
+        shot(
+            "FROSTBOUND",
+            "Winter never ended. One by one, the cities went dark.",
+            Vec2::new(0.0, 8.0),
+            -0.9,
+            0.40,
+            134.0,
+            4.3,
+        ),
+        shot(
+            "The Last Generator",
+            "You arrived with what you could carry. The generator is cold — the fire is not lit yet.",
+            Vec2::ZERO,
+            -0.55,
+            0.28,
+            23.0,
+            4.6,
+        ),
+        shot(
+            "Sixty Survivors",
+            "You have wood, food and sixty days. What comes after is your call.",
+            Vec2::ZERO,
+            0.5,
+            0.22,
+            33.0,
+            4.4,
+        ),
+        shot(
+            "Rebuild the Town",
+            "Mines give coal, sawmills give wood, hunters give food. Insulation opens new plots.",
+            Vec2::ZERO,
+            1.5,
+            0.50,
+            64.0,
+            4.6,
+        ),
+        shot(
+            "Five Storms",
+            "The storms come one after another. Keep the fire lit, keep your people alive — and the town holds.",
+            Vec2::ZERO,
+            -0.9,
+            0.58,
+            104.0,
+            4.7,
+        ),
     ]
 }
 
@@ -74,7 +130,8 @@ pub fn tick(
     }
     cine.t += time.delta_secs();
     let skip = keys.just_pressed(KeyCode::Escape)
-        || (cine.intro && (keys.just_pressed(KeyCode::Space) || mouse.just_pressed(MouseButton::Left)));
+        || (cine.intro
+            && (keys.just_pressed(KeyCode::Space) || mouse.just_pressed(MouseButton::Left)));
     let dur = cine.current().map(|s| s.dur).unwrap_or(0.5);
     if cine.t < dur && !skip {
         return;
@@ -137,7 +194,15 @@ pub fn watch(
     }
     let mut scene: Option<Shot> = None;
     if g.lit && !seen.lit {
-        scene = Some(shot(tr("Огонь разожжён"), tr("Генератор гудит. В город вернулось тепло."), Vec2::ZERO, -0.7, 0.3, 26.0, 2.8));
+        scene = Some(shot(
+            tr("Огонь разожжён"),
+            tr("Генератор гудит. В город вернулось тепло."),
+            Vec2::ZERO,
+            -0.7,
+            0.3,
+            26.0,
+            2.8,
+        ));
     }
     for i in 0..N_PLOTS.min(seen.slots.len()) {
         if plots.slots[i] == seen.slots[i] {
@@ -151,18 +216,42 @@ pub fn watch(
                 Kind::Barn => tr("Зерно под замком: налёт унесёт меньше"),
             };
             let yaw = if i % 2 == 0 { 0.55 } else { -0.55 };
-            scene = Some(shot(&format!("{}{}", tr("Построено: "), kind_name(k)), text, plot_pos(i), yaw, 0.36, 27.0, 2.4));
+            scene = Some(shot(
+                &format!("{}{}", tr("Построено: "), kind_name(k)),
+                text,
+                plot_pos(i),
+                yaw,
+                0.36,
+                27.0,
+                2.4,
+            ));
         }
     }
     for i in 0..3 {
         if g.up[i] && !seen.up[i] {
             let full = tr(UPGRADES[i].0);
             let name = full.split(':').next().unwrap_or(full);
-            scene = Some(shot(&format!("{}{}", tr("Улучшение: "), name), full, Vec2::ZERO, -0.8, 0.34, 44.0, 2.6));
+            scene = Some(shot(
+                &format!("{}{}", tr("Улучшение: "), name),
+                full,
+                Vec2::ZERO,
+                -0.8,
+                0.34,
+                44.0,
+                2.6,
+            ));
         }
     }
     if g.insul > seen.insul {
-        scene = Some(shot(&format!("{}{}", tr("Утепление: уровень "), g.insul), tr("Город теплее, открыты новые участки."), Vec2::ZERO, -0.75, 0.5, 62.0, 2.6));
+        scene = Some(shot(
+            &format!("{}{}", tr("Утепление: уровень "), g.insul),
+            tr("Город теплее, открыты новые участки."),
+            Vec2::ZERO,
+            -0.75,
+            0.5,
+            62.0,
+            2.6,
+        ));
     }
     remember(&mut seen);
     if let Some(sh) = scene {

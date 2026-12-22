@@ -7,7 +7,9 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use bevy::audio::{AudioPlayer, AudioSinkPlayback, AudioSource, GlobalVolume, PlaybackSettings, Volume};
+use bevy::audio::{
+    AudioPlayer, AudioSinkPlayback, AudioSource, GlobalVolume, PlaybackSettings, Volume,
+};
 use bevy::prelude::*;
 use frostbound::sim::{self, State};
 
@@ -292,7 +294,11 @@ fn push(assets: &mut Assets<AudioSource>, s: &Sound) -> Handle<AudioSource> {
 }
 
 /// Синтез всего банка один раз на старте.
-pub fn setup(mut commands: Commands, mut assets: ResMut<Assets<AudioSource>>, conf: Res<crate::settings::Settings>) {
+pub fn setup(
+    mut commands: Commands,
+    mut assets: ResMut<Assets<AudioSource>>,
+    conf: Res<crate::settings::Settings>,
+) {
     let vol = conf.master;
     commands.insert_resource(GlobalVolume::new(Volume::Linear(vol)));
     commands.insert_resource(tracks::Bed::default());
@@ -515,7 +521,8 @@ pub fn bridge(
         seen.acc[i] += d;
         if seen.acc[i] >= QUANT[i] {
             seen.acc[i] = 0.0;
-            q.items.push([Cue::Coal, Cue::Wood, Cue::Food, Cue::Steel][i]);
+            q.items
+                .push([Cue::Coal, Cue::Wood, Cue::Food, Cue::Steel][i]);
         }
     }
 
@@ -592,7 +599,8 @@ pub fn bridge(
     // --- финал ---
     let over = state_code(&g.state);
     if seen.over == 0 && over != 0 {
-        q.items.push(if over == 1 { Cue::Victory } else { Cue::Defeat });
+        q.items
+            .push(if over == 1 { Cue::Victory } else { Cue::Defeat });
     }
     seen.over = over;
 }
@@ -642,7 +650,11 @@ pub fn play(
         if c.jitter() {
             sp = 0.93 + roll(&mut dice) * 0.15;
         }
-        let duck = if hud.screen == Screen::Cine { 0.75 } else { 1.0 };
+        let duck = if hud.screen == Screen::Cine {
+            0.75
+        } else {
+            1.0
+        };
         let e = commands
             .spawn((
                 // REMOVE, а не DESPAWN: сущность живёт до своей очереди в `live`,
@@ -685,7 +697,12 @@ pub fn score(
     danger += 0.55 * (1.0 - (g.hope as f32 / 100.0).clamp(0.0, 1.0));
     danger += 0.30 * (g.cold_level() as f32 / 2.0);
     danger += 0.45 * if g.starving { 1.0 } else { 0.0 };
-    danger += 0.40 * if (g.lit && g.heat > 0) && !g.fuel_ok { 1.0 } else { 0.0 };
+    danger += 0.40
+        * if (g.lit && g.heat > 0) && !g.fuel_ok {
+            1.0
+        } else {
+            0.0
+        };
     danger += 0.40 * (g.sick as f32 / g.total().max(1.0) as f32).clamp(0.0, 1.0);
     danger += 0.18 * night;
     if g.day() >= 7 && since > 4.0 {
