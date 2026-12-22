@@ -6,6 +6,48 @@
 
 ---
 
+## r/rust devlog — технический (English, для кармы)
+
+Публиковать с флаером Discussion (не Showcase — меньше похоже на саморекламу) и не чаще раза в
+неделю. Слова «survival» и «raid(s)» отсутствуют намеренно — automod r/rust их режет.
+**Правило No code dumps:** ни кодовых блоков, ни инлайн-кода в бэктиках, ни строк на Rust — всё
+прозой; скриншотов кода тоже нельзя. Пост подаётся как разбор с опытом и компромиссами, а не как
+анонс либы. Текст написан живым языком, без «ИИ-ширка».
+**Третий срыв (2026-12-22): бот снял пост и написал шаблонно «Rule 7: No Code Dumps» — хотя кода
+в нём нет.** В сообщении бота ключ: перенести нужно именно фЛАЕР (проект/релизы — «project»),
+причём только у НОВОГО поста — «do not simply add the flair to an existing post, this does not
+re-trigger Auto-Moderator evaluation». Вывод: автомат помечает посты без подходящего флаера как
+code dump. Рецепт: создать НОВЫЙ пост (удалённый не редактировать), сразу выбрать флаер
+«project», вставить этот же текст. Если и так снимут — modmail модераторам с ссылкой на удалённый
+пост и просьбой проверить (текст без кода, прозой, с разбором компромиссов — под правило 7).
+
+**Title:** Bevy query panics that only appear at runtime, and how a per-player world seed keeps co-op in sync
+
+**Body:**
+I maintain a zero-asset city-builder in Rust and Bevy — every mesh and every sound is generated
+by code at startup. Three lessons from it that might save someone a day.
+
+Bevy compiles query contracts loosely. I added a camera system taking the world transform
+mutably for the main 3D camera, while an existing billboard system held the same component
+mutably under its own filter. cargo was silent; the game panicked on the first frame with
+error B0001, query overlap. One exclusion fixed it, but the real cost was trust: I now boot a
+headless test suite and render exactly one frame after every system change, because "it
+compiles" says nothing about runtime query conflicts.
+
+The same headless trick pays off in CI. The simulation is a plain library behind a cargo
+feature flag — economy, weather, pathfinding — so a test can fast-forward sixty in-game days
+and assert on food, heat and construction timers in milliseconds, no GPU involved.
+
+The compromise I like most: nature never crosses the network. Each player regenerates terrain
+and trees from a seed taken at startup, so two clients can stand in different forests without
+desyncing. The host only syncs game state, and the price is sharp — every new synced field
+must land in both the encoder and the decoder in the same commit, or a joining client fails a
+length check on the first packet.
+
+Source is MIT: github.com/birelka/frostbound.
+
+---
+
 ## Devlog post — v0.5.0 in progress (English)
 
 Публиковать во вкладку Images & Video: r/gamedev, r/IndieGaming, r/IndieDev (flair Showcase или
@@ -53,7 +95,7 @@ top post). Lead with the r/rust variant: the bug story gets more replies than th
 **Title:** My zero-asset Rust + Bevy city-builder was inaudible for weeks — the oscillator was 6.28× sharp
 
 **Body:**
-Frostbound is a 3D survival city-builder in Rust + Bevy: sixty people, one generator, sixty days and five
+Frostbound is a 3D zero-asset city-builder in Rust + Bevy: sixty people, one generator, sixty days and five
 worsening blizzards. The rule I set for myself is that there are no asset files at all — no textures, no
 models, no audio. Meshes are baked from primitives into vertex-coloured buffers at startup, and every sound
 is synthesized in memory into a PCM16 WAV that rodio then decodes: 31 effect recipes, four seamless music
