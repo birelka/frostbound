@@ -602,8 +602,13 @@ impl Game {
     pub fn day(&self) -> u32 {
         (self.hour / 24.0) as u32 + 1
     }
+    /// Кольца участков открываются утеплением ИЛИ лагерями — так же, как `world::ring_unlocked`.
     pub fn capacity(&self) -> usize {
-        RINGS.iter().filter(|(_, need)| self.insul >= *need).map(|(n, _)| *n).sum()
+        RINGS.iter()
+            .enumerate()
+            .filter(|(ring, (_, need))| self.insul >= *need || self.camps >= *ring as u32)
+            .map(|(_, (n, _))| *n)
+            .sum()
     }
     /// Занятые участки: готовые постройки плюс всё, что сейчас строится.
     pub fn used(&self) -> usize {
@@ -1907,6 +1912,8 @@ mod net_tests {
         assert_eq!(g.fires.iter().filter(|f| **f).count(), 3);
         assert_eq!(g.fire_stack(), 3);
         assert_eq!(g.camps, 1);
+        // лагерь открывает второе кольцо участков, как в world::ring_unlocked
+        assert_eq!(g.capacity(), 16);
         // одиночный костёр лагерём не считается
         let mut h = Game::new();
         h.res[3] = 10.0;
