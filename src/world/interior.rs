@@ -111,6 +111,8 @@ pub fn seats(kind: Kind) -> [(Vec3, f32); 4] {
         Kind::B(4) => [s(-0.6, 0.5, 0.4), s(0.8, -0.6, PI), s(1.6, 0.9, -0.8), s(-1.6, 1.2, 0.2)],
         Kind::B(_) => [s(-1.4, 0.2, 1.5), s(0.6, 0.7, 3.1), s(-0.2, -0.7, 0.0), s(1.2, 0.5, 2.0)],
         Kind::Chapel => [s(-0.7, 0.5, PI), s(0.7, 0.5, PI), s(-0.7, 1.7, PI), s(0.7, 1.7, PI)],
+        Kind::Store => [s(-1.5, 1.05, PI), s(0.9, 0.9, -1.4), s(1.9, -0.9, 0.4), s(-0.4, -1.2, PI)],
+        Kind::Barn => [s(-1.2, 0.9, PI), s(0.6, -0.9, 0.0), s(1.8, 0.8, -2.2), s(-0.2, 1.4, PI)],
     }
 }
 
@@ -127,6 +129,8 @@ pub fn interior_mesh(kind: Kind, bm: &Mesh, cyl: &Mesh, ico: &Mesh) -> Mesh {
         Kind::B(4) => (0.0, 0.0, 4.8, 3.6),
         Kind::B(_) => (0.0, 0.0, 4.4, 3.4),
         Kind::Chapel => (0.0, 0.4, 3.2, 4.6),
+        Kind::Store => (0.0, -0.3, 5.2, 3.8),
+        Kind::Barn => (0.0, -0.2, 4.7, 3.1),
     };
     // пол из досок и входной коврик
     if kind != Kind::B(3) {
@@ -234,6 +238,45 @@ pub fn interior_mesh(kind: Kind, bm: &Mesh, cyl: &Mesh, ico: &Mesh) -> Mesh {
             for k in 0..5 {
                 b.sized(bm, Vec3::new(-1.3, f + 0.2 + k as f32 * 0.3, 2.0 + k as f32 * 0.16), Vec3::new(0.5, 0.08, 0.3), col(WOOD));
             }
+        }
+        Kind::Store => {
+            // конторка с книгой учёта у двери, вдоль задней стены — стеллаж
+            table(&mut b, bm, Vec3::new(-1.6, f, 1.05), 1.2, 0.75, y0);
+            stool(&mut b, cyl, Vec3::new(-1.6, f, 1.72));
+            b.sized(bm, Vec3::new(-1.6, f + 0.84, 1.0), Vec3::new(0.45, 0.06, 0.32), col(LINEN));
+            shelf(&mut b, bm, Vec3::new(0.3, f, -1.9), 3.8, ang(PI), [PLANK, COPPER, BLUE]);
+            for k in 0..3 {
+                crate_(&mut b, bm, Vec3::new(1.5 + k as f32 * 0.66, f, 0.85 + (k % 2) as f32 * 0.55), 0.56, ang(0.22 * k as f32));
+            }
+            crate_(&mut b, bm, Vec3::new(1.9, f + 0.56, 0.95), 0.42, ang(-0.3));
+            barrel(&mut b, cyl, Vec3::new(-2.5, f, -0.7), 0.32, 0.9);
+            barrel(&mut b, cyl, Vec3::new(-2.5, f, 0.25), 0.3, 0.75);
+            for k in 0..3 {
+                b.add(ico, Transform::from_xyz(-0.5 + k as f32 * 0.62, f + 0.21, 1.55 - (k % 2) as f32 * 0.75)
+                    .with_scale(Vec3::new(0.58, 0.4, 0.44)), col([198, 172, 128]));
+            }
+            b.sized(bm, Vec3::new(2.3, f + 1.7, -1.9), Vec3::new(0.9, 0.12, 0.9), col(WOOD_D));
+        }
+        Kind::Barn => {
+            // открытый затор: ящик с зерном, мешки в ряд и лестница к люку
+            b.sized(bm, Vec3::new(-1.4, f + 0.45, -0.7), Vec3::new(1.9, 0.9, 1.3), col(WOOD_D));
+            for (i, j) in [(0usize, 0usize), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2)] {
+                b.add(ico, Transform::from_xyz(-1.85 + i as f32 * 0.9, f + 0.95 + j as f32 * 0.06, -1.1 + j as f32 * 0.4)
+                    .with_scale(Vec3::new(0.72, 0.34, 0.62)), col(GOLD));
+            }
+            for k in 0..4 {
+                b.add(ico, Transform::from_xyz(1.0 + (k % 2) as f32 * 0.7, f + 0.2 + (k / 2) as f32 * 0.42, -0.9 + (k % 2) as f32 * 0.6)
+                    .with_scale(Vec3::new(0.66, 0.42, 0.5)), col([198, 172, 128]));
+            }
+            for k in 0..5 {
+                b.sized(bm, Vec3::new(2.0, f + 0.25 + k as f32 * 0.42, 0.4 - k as f32 * 0.3), Vec3::new(0.55, 0.09, 0.34), col(WOOD));
+            }
+            table(&mut b, bm, Vec3::new(-0.4, f, 1.1), 1.0, 0.7, y0);
+            b.sized(bm, Vec3::new(-0.4, f + 0.86, 1.1), Vec3::new(0.5, 0.1, 0.5), col(IRON));
+            b.add(cyl, Transform::from_xyz(-1.9, f + 0.5, 1.35).with_scale(Vec3::new(0.56, 1.0, 0.56)), col(WOOD));
+            // весло и крюк на стене — чем зерно ворочают
+            b.rot(bm, Vec3::new(1.5, f + 1.5, -1.45), Vec3::new(0.08, 1.5, 0.08), Quat::from_rotation_z(0.12), col(WOOD_D));
+            b.rot(bm, Vec3::new(1.5, f + 0.8, -1.45), Vec3::new(0.42, 0.1, 0.24), Quat::from_rotation_z(0.12), col(WOOD_D));
         }
     }
     let _ = TAU;

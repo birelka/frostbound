@@ -1,4 +1,5 @@
-//! Frostbound: экономика выживания. На скорости ×1 одна реальная секунда = один игровой час.
+//! Frostbound: экономика выживания. Один тик = DT игровых часов; сколько реальными
+//! секундами идёт тик, решает TICK_SECS в main.rs (×1: сутки — две минуты).
 use std::f64::consts::TAU;
 
 mod locs;
@@ -26,6 +27,17 @@ pub const EXPED_FOOD: f64 = 25.0;
 pub const EXPLORE_HOURS: f64 = 14.0;
 /// Предел уровня построек.
 pub const MAX_LVL: u32 = 10;
+/// Сколько складов и амбаров можно поставить.
+pub const MAX_STORES: u32 = 6;
+pub const MAX_BARNS: u32 = 4;
+/// Доля еды, которую налёт уносит из города без амбара.
+pub const RAID_FOOD: f64 = 0.15;
+/// Каждый амбар снимает часть этой доли.
+pub const BARN_RAID_RELIEF: f64 = 0.035;
+/// Предел запаса без единого склада: порядок двух дней жизни города в начале и меньше суток угля в конце.
+pub const BASE_CAP: [f64; 4] = [500.0, 600.0, 400.0, 150.0];
+/// Сколько складового места даёт каждый следующий склад (порядок тот же, что в RES).
+pub const STORE_GAIN: [f64; 4] = [600.0, 700.0, 500.0, 120.0];
 /// Шанс потерять человека в экспедиции по уровню опасности места (0..2).
 const EXPED_RISK: [f64; 3] = [0.0, 0.22, 0.45];
 /// Каждые столько дней — налёт на город, начиная с девятого дня.
@@ -77,11 +89,80 @@ pub enum Cmd {
     LevelUp(usize),
     /// Построить оборонительное укрепление.
     Wall,
+    /// Склад: поднимает предел запаса по всем ресурсам.
+    Store,
+    /// Амбар: налёт уносит куда меньше еды.
+    Barn,
     Upgrade(usize),
     Insulate,
     Overtime,
     Soup,
     Auto,
+}
+
+/// Одна запись хроники. Хранится русский шаблон и подстановки, а не собранный текст:
+/// тогда игрок с любым языком интерфейса читает событие на своём, а клиент в коопе переводит
+/// уже у себя — хост не подставляет чужой язык в снимок состояния.
+#[derive(Clone, PartialEq, Debug)]
+pub struct LogLine {
+    tpl: String,
+    args: Vec<String>,
+    day: u32,
+    hour: u32,
+}
+
+/// Разделители внутри одной записи журнала в снимке состояния: сами записи склеиваются
+/// байтом 0x01, поэтому для внутренних частей нужны ещё два.
+const ARG_SEP: char = '\u{2}';
+const TAIL_SEP: char = '\u{3}';
+
+impl LogLine {
+    /// Полная строка с датой — «[день 8 06:00] Буря утихла.». На экран она не выходит:
+    /// по ней всплывашка понимает, что событие новое, и для этого дата нужна.
+    pub fn line(&self) -> String {
+        format!("[{}] {}", self.when(), self.text())
+    }
+
+    /// Текст без метки времени — его показывает всплывающее сообщение.
+    pub fn text(&self) -> String {
+        let args: Vec<String> = self.args.iter().map(|a| crate::i18n::trs(a)).collect();
+        crate::i18n::trf(&self.tpl, &args)
+    }
+
+    /// Русская метка времени. Полная строка в хронике остаётся русской и в английском
+    /// интерфейсе: переводить «день» смысла нет, это служебный префикс.
+    fn when(&self) -> String {
+        format!("день {} {:02}:00", self.day, self.hour)
+    }
+
+    /// Ключевые слова тяжести (`severity` в hud) ищутся по русскому шаблону: язык вывода
+    /// на них влиять не должен.
+    pub fn tpl(&self) -> &str {
+        &self.tpl
+    }
+
+    fn encode(&self) -> String {
+        let mut s = self.tpl.clone();
+        for a in &self.args {
+            s.push(ARG_SEP);
+            s.push_str(a);
+        }
+        s.push(TAIL_SEP);
+        s.push_str(&self.day.to_string());
+        s.push(ARG_SEP);
+        s.push_str(&self.hour.to_string());
+        s
+    }
+
+    fn decode(s: &str) -> Option<LogLine> {
+        let (head, tail) = s.split_once(TAIL_SEP)?;
+        let mut it = tail.split(ARG_SEP);
+        let day = it.next()?.parse().ok()?;
+        let hour = it.next()?.parse().ok()?;
+        let mut parts = head.split(ARG_SEP);
+        let tpl = parts.next()?.to_string();
+        Some(LogLine { tpl, args: parts.map(|a| a.to_string()).collect(), day, hour })
+    }
 }
 
 #[derive(Clone)]
@@ -122,9 +203,15 @@ pub struct Game {
     pub lvl: [u32; 6],
     /// Оборонительные укрепления по кругу города.
     pub walls: u32,
+    /// Склады: каждый поднимает предел запаса, всё сверх предела добывается впустую.
+    pub stores: u32,
+    /// Амбары: прорвавшийся налёт уносит куда меньше еды.
+    pub barns: u32,
+    /// Биты 0..3 — ресурсы, которые прямо сейчас упираются в предел склада.
+    pub spill: u8,
     last_raid: f64,
     pub state: State,
-    pub log: Vec<String>,
+    pub log: Vec<LogLine>,
     last_dead: f64,
 }
 
@@ -193,14 +280,17 @@ impl Game {
             arms_acc: 0.0,
             lvl: [1; 6],
             walls: 0,
+            stores: 0,
+            barns: 0,
+            spill: 0,
             last_raid: 2.0,
             state: State::Play,
             log: vec![],
             last_dead: 0.0,
         };
         g.t_in = g.t_out;
-        g.note("Генератор холодный, огонь не разведён. Люди ждут в темноте.".into());
-        g.note("Разведите огонь и добудьте уголь, пока мороз не забрал своё.".into());
+        g.note("Генератор холодный, огонь не разведён. Люди ждут в темноте.", &[]);
+        g.note("Разведите огонь и добудьте уголь, пока мороз не забрал своё.", &[]);
         g
     }
 
@@ -229,7 +319,7 @@ impl Game {
             self.exp_loc = -1;
             self.exp_t = EXPLORE_HOURS;
             self.exp_dur = EXPLORE_HOURS;
-            self.note("Разведчики ушли за кромку леса искать новые места.".into());
+            self.note("Разведчики ушли за кромку леса искать новые места.", &[]);
             return;
         }
         let i = target as usize;
@@ -238,7 +328,7 @@ impl Game {
         }
         let l = &LOCS[i];
         if l.kind == 6 && self.arms < 1 {
-            self.note("В подземелье нужен отряд с оружием: его куёт мастерская.".into());
+            self.note("В подземелье нужен отряд с оружием: его куёт мастерская.", &[]);
             return;
         }
         self.res[2] -= EXPED_FOOD;
@@ -246,7 +336,7 @@ impl Game {
         self.exp_loc = i as i32;
         self.exp_t = hours;
         self.exp_dur = hours;
-        self.note(format!("Отряд ушёл к месту «{}».", l.name));
+        self.note("Отряд ушёл к месту «{0}».", &[l.name.to_string()]);
     }
 
     /// Ещё не открытое место: псевдослучайно, но одинаково у хоста и гостя.
@@ -263,22 +353,41 @@ impl Game {
                 Some(i) => {
                     self.known |= 1 << i;
                     let l = &LOCS[i];
-                    self.note(format!("Разведка донесла: {} «{}» — {}.", LOC_KINDS[l.kind as usize], l.name, DANGER[l.danger as usize]));
+                    self.note(
+                        "Разведка донесла: {0} «{1}» — {2}.",
+                        &[
+                            LOC_KINDS[l.kind as usize].to_string(),
+                            l.name.to_string(),
+                            DANGER[l.danger as usize].to_string(),
+                        ],
+                    );
                 }
-                None => self.note("Разведчики обошли всё вокруг: новых мест не осталось.".into()),
+                None => self.note("Разведчики обошли всё вокруг: новых мест не осталось.", &[]),
             }
             self.exp_loc = -1;
             return;
         }
         let i = (self.exp_loc as usize).min(LOC_COUNT - 1);
         let l = &LOCS[i];
+        let mut got = [0.0f64; 4];
+        let mut spill = 0u8;
         for k in 0..4 {
-            self.res[k] += l.loot[k] as f64;
+            let before = self.res[k];
+            spill |= self.put(k, l.loot[k] as f64);
+            got[k] = self.res[k] - before;
         }
-        self.note(format!(
-            "Экспедиция к месту «{}» вернулась: +{:.0} угля, +{:.0} дерева, +{:.0} еды, +{:.0} стали.",
-            l.name, l.loot[0], l.loot[1], l.loot[2], l.loot[3]
-        ));
+        self.spill |= spill;
+        self.note(
+            "Экспедиция к месту «{0}» вернулась: +{1} угля, +{2} дерева, +{3} еды, +{4} стали.{5}",
+            &[
+                l.name.to_string(),
+                format!("{:.0}", got[0]),
+                format!("{:.0}", got[1]),
+                format!("{:.0}", got[2]),
+                format!("{:.0}", got[3]),
+                if spill == 0 { String::new() } else { " Часть добычи не влезла — пришлось оставить на месте.".into() },
+            ],
+        );
         let risk = EXPED_RISK[(l.danger as usize).min(2)];
         let mut h = self.ticks.wrapping_mul(0x5851_F42D_4C95_7F2D);
         h ^= h >> 33;
@@ -287,14 +396,21 @@ impl Game {
             self.healthy -= 1.0;
             self.dead += 1.0;
             self.hope = (self.hope - 3.0).max(0.0);
-            self.note(format!("Экспедиция к месту «{}» потеряла человека.", l.name));
+            self.note("Экспедиция к месту «{0}» потеряла человека.", &[l.name.to_string()]);
         }
         self.exp_loc = -1;
     }
 
-    pub fn note(&mut self, s: String) {
-        let t = format!("[день {} {:02}:00] {s}", self.day(), (self.hour % 24.0) as u32);
-        self.log.push(t);
+    /// Запись в хронику. `tpl` — русская строка словаря с `{0}`, `{1}` ..., `args` — подстановки.
+    /// И шаблон, и значения хранятся в исходном виде и переводятся при выводе, поэтому клиент
+    /// коопа читает то же событие на своём языке, а не на языке хоста.
+    pub fn note(&mut self, tpl: &str, args: &[String]) {
+        self.log.push(LogLine {
+            tpl: tpl.to_string(),
+            args: args.to_vec(),
+            day: self.day(),
+            hour: (self.hour % 24.0) as u32,
+        });
         if self.log.len() > 40 {
             self.log.remove(0);
         }
@@ -306,7 +422,7 @@ impl Game {
         RINGS.iter().filter(|(_, need)| self.insul >= *need).map(|(n, _)| *n).sum()
     }
     pub fn used(&self) -> usize {
-        (self.count.iter().sum::<u32>() + self.chapel) as usize
+        (self.count.iter().sum::<u32>() + self.chapel + self.stores + self.barns) as usize
     }
     pub fn total(&self) -> f64 {
         self.healthy + self.sick
@@ -386,6 +502,38 @@ impl Game {
     pub fn wall_cost(&self) -> (f64, f64) {
         (20.0 + 4.0 * self.walls as f64, 6.0 + 2.0 * self.walls as f64)
     }
+    /// Предел запаса по ресурсу: база плюс вклад каждого склада.
+    pub fn cap(&self, k: usize) -> f64 {
+        BASE_CAP[k] + STORE_GAIN[k] * self.stores as f64
+    }
+    /// Положить добычу в запас. Всё, что не влезло, теряется; возвращается бит переполнения для интерфейса.
+    fn put(&mut self, k: usize, amt: f64) -> u8 {
+        let cap = self.cap(k);
+        let want = self.res[k] + amt;
+        if want <= cap {
+            self.res[k] = want;
+            0
+        } else {
+            self.res[k] = cap;
+            1 << k
+        }
+    }
+    /// Хватает ли места под ещё один ресурс (для подписи в интерфейсе).
+    pub fn full(&self, k: usize) -> bool {
+        self.res[k] >= self.cap(k) - 0.5
+    }
+    pub fn store_cost(&self) -> (f64, f64) {
+        let k = 1.25f64.powi(self.stores as i32);
+        (60.0 * k, 12.0 * k)
+    }
+    pub fn barn_cost(&self) -> (f64, f64) {
+        let k = 1.2f64.powi(self.barns as i32);
+        (50.0 * k, 8.0 * k)
+    }
+    /// Доля еды, которую налёт уносит из незащищённого амбара города.
+    pub fn raid_food_share(&self) -> f64 {
+        (RAID_FOOD - BARN_RAID_RELIEF * self.barns as f64).max(0.01)
+    }
     /// Защита города от налётов: укрепления и оружие.
     pub fn defense(&self) -> f64 {
         self.walls as f64 * 2.0 + self.arms as f64
@@ -430,7 +578,7 @@ impl Game {
             Cmd::Chapel if self.chapel < 3 => {
                 if self.used() < self.capacity() && self.pay(self.chapel_cost()) {
                     self.chapel += 1;
-                    self.note("Построена часовня: люди чуть увереннее смотрят вперёд.".into());
+                    self.note("Построена часовня: люди чуть увереннее смотрят вперёд.", &[]);
                 }
             }
             Cmd::Heat(l) if l < 4 && self.lit => self.heat = l,
@@ -438,7 +586,7 @@ impl Game {
                 if self.pay((IGNITE_WOOD, 0.0)) {
                     self.lit = true;
                     self.heat = 1;
-                    self.note("Огонь разожжён: генератор гудит, в город вернулось тепло.".into());
+                    self.note("Огонь разожжён: генератор гудит, в город вернулось тепло.", &[]);
                 }
             }
             Cmd::Explore(i) if self.exp_t <= 0.0 => self.start_expedition(i),
@@ -446,13 +594,41 @@ impl Game {
                 let c = self.lvl_cost(b);
                 if self.pay(c) {
                     self.lvl[b] += 1;
-                    self.note(format!("{}: уровень {} — работа быстрее, здание краше.", BLD[b], self.lvl[b]));
+                    self.note("{0}: уровень {1} — работа быстрее, здание краше.", &[BLD[b].to_string(), self.lvl[b].to_string()]);
                 }
             }
             Cmd::Wall if self.walls < 16 => {
                 if self.pay(self.wall_cost()) {
                     self.walls += 1;
-                    self.note(format!("Построено укрепление: защита города {} из 16.", self.walls));
+                    self.note("Построено укрепление: защита города {0} из 16.", &[self.walls.to_string()]);
+                }
+            }
+            Cmd::Store if self.stores < MAX_STORES => {
+                if self.used() < self.capacity() && self.pay(self.store_cost()) {
+                    self.stores += 1;
+                    self.note(
+                        "Склад №{0}: теперь можно держать {1} угля, {2} дерева, {3} еды и {4} стали.",
+                        &[
+                            self.stores.to_string(),
+                            self.cap(0).round().to_string(),
+                            self.cap(1).round().to_string(),
+                            self.cap(2).round().to_string(),
+                            self.cap(3).round().to_string(),
+                        ],
+                    );
+                }
+            }
+            Cmd::Barn if self.barns < MAX_BARNS => {
+                if self.used() < self.capacity() && self.pay(self.barn_cost()) {
+                    self.barns += 1;
+                    self.note(
+                        "Амбар №{0}: при прорыве налёт унесёт {1}% еды вместо {2}%.",
+                        &[
+                            self.barns.to_string(),
+                            format!("{:.0}", self.raid_food_share() * 100.0),
+                            format!("{:.0}", RAID_FOOD * 100.0),
+                        ],
+                    );
                 }
             }
             Cmd::Upgrade(i) if i < 3 && !self.up[i] => {
@@ -480,17 +656,25 @@ impl Game {
         if defense >= force {
             self.hope = (self.hope + 4.0).min(100.0);
             self.disc = (self.disc - 3.0).max(0.0);
-            self.note(format!("Налёт отбит: защита {:.0} против {:.0}.", defense, force));
+            self.note("Налёт отбит: защита {0} против {1}.", &[format!("{:.0}", defense), format!("{:.0}", force)]);
         } else {
             let breach = force - defense;
-            let lost_food = (self.res[2] * 0.15).min(breach * 8.0);
+            let lost_food = (self.res[2] * self.raid_food_share()).min(breach * 8.0);
             self.res[2] -= lost_food;
             let lost = (breach * 0.25).min((self.healthy - 1.0).max(0.0));
             self.healthy -= lost;
             self.dead += lost;
             self.hope = (self.hope - 5.0).max(0.0);
             self.disc = (self.disc + 6.0).min(100.0);
-            self.note(format!("Налёт прорвался ({:.0} против {:.0}): погибло {:.0}, унесено {:.0} еды.", force, defense, lost, lost_food));
+            self.note(
+                "Налёт прорвался ({0} против {1}): погибло {2}, унесено {3} еды.",
+                &[
+                    format!("{:.0}", force),
+                    format!("{:.0}", defense),
+                    format!("{:.0}", lost),
+                    format!("{:.0}", lost_food),
+                ],
+            );
         }
     }
 
@@ -535,9 +719,9 @@ impl Game {
         let day = self.hour / 24.0;
         self.t_out = outdoor(self.hour);
         if storm_at(day) && !storm_at(prev_day) {
-            self.note("Началась буря! Топите сильнее и берегите людей.".into());
+            self.note("Началась буря! Топите сильнее и берегите людей.", &[]);
         } else if !storm_at(day) && storm_at(prev_day) {
-            self.note("Буря утихла.".into());
+            self.note("Буря утихла.", &[]);
         }
         let storm = storm_at(day);
         let total = self.total();
@@ -553,7 +737,8 @@ impl Game {
         let bonus = if self.fuel_ok { HEAT_BONUS[self.heat] } else { 0.0 };
         self.t_in = self.t_out + bonus + 4.0 * self.insul as f64;
 
-        // производство
+        // производство: всё, что не влезло в склад, добывается впустую
+        let mut spill = 0u8;
         for b in 0..5 {
             let w = self.work[b] as f64;
             if w == 0.0 {
@@ -561,25 +746,26 @@ impl Game {
             }
             let amt = w * self.per_worker(b) * DT;
             match b {
-                0 => self.res[0] += amt,
-                1 => self.res[1] += amt,
-                2 => self.res[2] += amt,
+                0 => spill |= self.put(0, amt),
+                1 => spill |= self.put(1, amt),
+                2 => spill |= self.put(2, amt),
                 3 => {
                     let c = 0.3 * w * DT;
                     if self.fuel_ok && self.res[0] >= c {
                         self.res[0] -= c;
-                        self.res[2] += amt;
+                        spill |= self.put(2, amt);
                     }
                 }
                 _ => {
                     let c = 0.25 * w * DT;
                     if self.res[0] >= c {
                         self.res[0] -= c;
-                        self.res[3] += amt;
+                        spill |= self.put(3, amt);
                     }
                 }
             }
         }
+        self.spill = spill;
 
         // мастерская куёт снаряжение для дальних походов
         if self.work[4] > 0 {
@@ -651,12 +837,12 @@ impl Game {
             let died = self.dead - self.last_dead;
             self.last_dead = self.dead;
             if died >= 0.5 {
-                self.note(format!("За сутки умерло: {:.0}.", died));
+                self.note("За сутки умерло: {0}.", &[format!("{:.0}", died)]);
             }
             if self.hope >= 40.0 && self.res[2] > total * 6.0 {
                 let n = if self.hope > 70.0 { 2.0 } else { 1.0 };
                 self.healthy += n;
-                self.note(format!("К городу вышли выжившие: +{n:.0}."));
+                self.note("К городу вышли выжившие: +{0}.", &[format!("{n:.0}")]);
             }
         }
 
@@ -709,6 +895,14 @@ pub fn bot_step(g: &mut Game) {
     if g.count[0] >= 3 {
         g.apply(Cmd::Chapel);
     }
+    // склады: без переполнения добыча уходит впустую; амбары берегут еду при прорыве налёта
+    let day = g.hour / 24.0;
+    if g.stores < MAX_STORES && (g.full(1) || g.full(0) || (day > 5.0 && g.res[1] > 130.0)) {
+        g.apply(Cmd::Store);
+    }
+    if g.barns < MAX_BARNS && day > 12.0 && g.res[1] > 150.0 {
+        g.apply(Cmd::Barn);
+    }
     // разведка: сперва открыть места, потом ходить за добычей
     if g.exp_t <= 0.0 && g.res[2] > 90.0 {
         if g.known.count_ones() < 8 {
@@ -757,6 +951,66 @@ mod tests {
         let g = run(false);
         eprintln!("idle: {:?} day {}", g.state, g.day());
         assert!(matches!(g.state, State::Lost(_)));
+    }
+
+    #[test]
+    fn stores_raise_caps_and_take_a_plot() {
+        let mut g = Game::new();
+        assert_eq!(g.cap(1), BASE_CAP[1]);
+        let free = g.capacity() - g.used();
+        g.res[1] = 500.0;
+        g.res[3] = 60.0;
+        let before = g.used();
+        g.apply(Cmd::Store);
+        assert_eq!(g.stores, 1);
+        assert_eq!(g.used(), before + 1, "склад занимает участок");
+        assert_eq!(g.cap(1), BASE_CAP[1] + STORE_GAIN[1]);
+        g.res[3] = 0.0;
+        let stores = g.stores;
+        g.apply(Cmd::Barn);
+        assert_eq!(g.stores, stores, "без стали амбар не построить");
+        g.res[1] = 400.0;
+        g.res[3] = 40.0;
+        g.apply(Cmd::Barn);
+        assert_eq!(g.barns, 1);
+        assert!(g.used() <= free, "постройки влезли в открытые участки");
+    }
+
+    #[test]
+    fn full_store_wastes_production() {
+        let mut g = Game::new();
+        g.res[1] = g.cap(1);
+        g.count[1] = 2;
+        g.work[1] = 5;
+        g.tick();
+        assert_eq!(g.res[1], g.cap(1), "сверх склада дерево не копится");
+        assert_eq!(g.spill & 2, 2, "переполнение видно интерфейсу");
+        let mut h = Game::new();
+        h.res[1] = 0.0;
+        h.count[1] = 2;
+        h.work[1] = 5;
+        h.tick();
+        assert!(h.res[1] > 0.0 && h.spill & 2 == 0, "пустой склад набирает дерево");
+    }
+
+    #[test]
+    fn barns_cut_food_lost_in_a_breach() {
+        let mut a = Game::new();
+        let mut b = Game::new();
+        for g in [&mut a, &mut b].iter_mut() {
+            g.hour = 24.0 * 20.0;
+            g.ticks = (g.hour / DT) as u64;
+            g.lit = true;
+            g.heat = 2;
+            g.res = [800.0, 100.0, 600.0, 50.0];
+            g.healthy = 30.0;
+            g.walls = 0;
+        }
+        b.barns = 4;
+        a.raid();
+        b.raid();
+        assert!(a.res[2] < 600.0, "без амбара налёт должен унести еду");
+        assert!(b.res[2] > a.res[2], "амбары берегут припасы: {:.0} против {:.0}", b.res[2], a.res[2]);
     }
 
     #[test]
@@ -810,7 +1064,7 @@ mod tests {
             g.tick();
         }
         assert!(!g.exploring());
-        assert!(g.log.iter().any(|l| l.contains("вернулась")), "в хронике есть отчёт о походе");
+        assert!(g.log.iter().any(|l| l.tpl().contains("вернулась")), "в хронике есть отчёт о походе");
     }
 
     #[test]
@@ -854,7 +1108,7 @@ mod tests {
             b.tick();
         }
         assert!(b.dead < 0.01, "с защитой налёт не уносит людей");
-        assert!(b.log.iter().any(|l| l.contains("Налёт отбит")));
+        assert!(b.log.iter().any(|l| l.tpl().contains("Налёт отбит")));
     }
 
     #[test]
@@ -929,12 +1183,14 @@ impl Game {
                 (self.exp_loc + 1) as u64,
                 self.arms as u64,
                 self.walls as u64,
+                self.stores as u64,
+                self.barns as u64,
             ]
             .iter()
             .map(|v| v.to_string())
             .collect(),
         );
-        let log: Vec<&str> = self.log.iter().rev().take(6).rev().map(|s| s.as_str()).collect();
+        let log: Vec<String> = self.log.iter().rev().take(6).rev().map(|s| s.encode()).collect();
         format!("{nums}\t{arrs}\t{misc}\t{why}\t{}", log.join("\u{1}"))
     }
 
@@ -947,7 +1203,7 @@ impl Game {
         let nums: Vec<f64> = parts[0].split(' ').filter_map(|v| v.parse().ok()).collect();
         let arrs: Vec<f64> = parts[1].split(' ').filter_map(|v| v.parse().ok()).collect();
         let misc: Vec<u64> = parts[2].split(' ').filter_map(|v| v.parse().ok()).collect();
-        if nums.len() != 13 || arrs.len() != 4 + 6 + 6 + 3 + 6 || misc.len() != 13 {
+        if nums.len() != 13 || arrs.len() != 4 + 6 + 6 + 3 + 6 || misc.len() != 15 {
             return false;
         }
         self.ticks = nums[0] as u64;
@@ -993,7 +1249,13 @@ impl Game {
         self.exp_loc = misc[10] as i32 - 1;
         self.arms = misc[11] as u32;
         self.walls = misc[12] as u32;
-        self.log = parts[4].split('\u{1}').filter(|l| !l.is_empty()).map(|l| l.to_string()).collect();
+        self.stores = (misc[13] as u32).min(MAX_STORES);
+        self.barns = (misc[14] as u32).min(MAX_BARNS);
+        self.log = parts[4]
+            .split('\u{1}')
+            .filter(|l| !l.is_empty())
+            .flat_map(|l| LogLine::decode(l))
+            .collect();
         true
     }
 }
@@ -1009,6 +1271,8 @@ impl Cmd {
             Cmd::Explore(i) => format!("E {i}"),
             Cmd::LevelUp(b) => format!("L {b}"),
             Cmd::Wall => "W".into(),
+            Cmd::Store => "C".into(),
+            Cmd::Barn => "N".into(),
             Cmd::Upgrade(i) => format!("U {i}"),
             Cmd::Insulate => "I".into(),
             Cmd::Overtime => "O".into(),
@@ -1029,6 +1293,8 @@ impl Cmd {
             "E" => Cmd::Explore(n()? as i32),
             "L" => Cmd::LevelUp(n()? as usize),
             "W" => Cmd::Wall,
+            "C" => Cmd::Store,
+            "N" => Cmd::Barn,
             "U" => Cmd::Upgrade(n()? as usize),
             "I" => Cmd::Insulate,
             "O" => Cmd::Overtime,
@@ -1068,13 +1334,32 @@ mod net_tests {
             a.tick();
         }
         a.apply(Cmd::Soup);
+        a.res[1] = 400.0;
+        a.res[3] = 80.0;
+        a.apply(Cmd::Store);
+        a.apply(Cmd::Barn);
+        assert_eq!((a.stores, a.barns), (1, 1));
         let mut b = Game::new();
         assert!(b.decode(&a.encode()));
         assert_eq!(a.encode(), b.encode());
     }
+
+    /// Журнал хранит шаблон, а не собранный текст: переводится он уже у читателя, поэтому
+    /// снимок долетает до клиента без языка хоста.
+    #[test]
+    fn chronicle_renders_in_the_readers_language() {
+        let mut a = Game::new();
+        a.note("Налёт отбит: защита {0} против {1}.", &["9".into(), "4".into()]);
+        let mut b = Game::new();
+        assert!(b.decode(&a.encode()));
+        crate::i18n::set(crate::i18n::Lang::En);
+        assert_eq!(b.log.last().unwrap().text(), "Raid repelled: defense 9 against 4.");
+        crate::i18n::set(crate::i18n::Lang::Ru);
+        assert_eq!(b.log.last().unwrap().text(), "Налёт отбит: защита 9 против 4.");
+    }
     #[test]
     fn cmd_roundtrip() {
-        for c in [Cmd::Assign(2, -5), Cmd::Build(3), Cmd::Chapel, Cmd::Heat(2), Cmd::Ignite, Cmd::Explore(-1), Cmd::Explore(7), Cmd::LevelUp(2), Cmd::Wall, Cmd::Upgrade(1), Cmd::Insulate, Cmd::Overtime, Cmd::Soup, Cmd::Auto] {
+        for c in [Cmd::Assign(2, -5), Cmd::Build(3), Cmd::Chapel, Cmd::Heat(2), Cmd::Ignite, Cmd::Explore(-1), Cmd::Explore(7), Cmd::LevelUp(2), Cmd::Wall, Cmd::Store, Cmd::Barn, Cmd::Upgrade(1), Cmd::Insulate, Cmd::Overtime, Cmd::Soup, Cmd::Auto] {
             let d = Cmd::decode(&c.encode()).unwrap();
             assert_eq!(c.encode(), d.encode());
         }

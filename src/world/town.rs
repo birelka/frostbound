@@ -5,20 +5,21 @@ use crate::{Hud, Screen, Sess};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 
-const WOOD: [u8; 3] = [138, 96, 58];
-const WOOD_D: [u8; 3] = [96, 66, 42];
-const PLANK: [u8; 3] = [176, 130, 84];
+// Ночной север: дерево и холст выцвели и остыли, иначе город на снегу выглядит игрушечным.
+const WOOD: [u8; 3] = [122, 88, 60];
+const WOOD_D: [u8; 3] = [86, 62, 44];
+const PLANK: [u8; 3] = [162, 126, 86];
 const STONE: [u8; 3] = [110, 116, 130];
 const STONE_D: [u8; 3] = [74, 80, 92];
-const SLATE: [u8; 3] = [58, 62, 74];
-const BRICK: [u8; 3] = [122, 82, 70];
-const STEEL: [u8; 3] = [146, 154, 168];
+const SLATE: [u8; 3] = [54, 58, 70];
+const BRICK: [u8; 3] = [112, 76, 68];
+const STEEL: [u8; 3] = [140, 150, 166];
 const COAL: [u8; 3] = [32, 34, 40];
-const SNOW: [u8; 3] = [240, 247, 255];
-const CREAM: [u8; 3] = [232, 226, 208];
-const RED: [u8; 3] = [206, 62, 56];
-const GOLD: [u8; 3] = [240, 196, 92];
-const CANVAS: [u8; 3] = [164, 128, 92];
+const SNOW: [u8; 3] = [238, 245, 254];
+const CREAM: [u8; 3] = [226, 220, 204];
+const RED: [u8; 3] = [196, 62, 58];
+const GOLD: [u8; 3] = [238, 192, 94];
+const CANVAS: [u8; 3] = [146, 120, 92];
 
 fn walls(b: &mut MeshBuf, m: &Mesh, w: f32, h: f32, d: f32, x: f32, z: f32, col: Color) {
     b.sized(m, Vec3::new(x, h / 2.0 + 0.3, z), Vec3::new(w, h, d), col);
@@ -59,6 +60,8 @@ pub fn lamp_pos(kind: Kind) -> Vec3 {
         Kind::B(4) => Vec3::new(2.0, 2.0, 2.14),
         Kind::B(_) => Vec3::new(1.1, 2.1, 2.04),
         Kind::Chapel => Vec3::new(1.0, 2.3, 3.04),
+        Kind::Store => Vec3::new(1.5, 1.9, 2.02),
+        Kind::Barn => Vec3::new(1.15, 2.5, 1.78),
     }
 }
 
@@ -76,7 +79,7 @@ fn dress(b: &mut MeshBuf, bm: &Mesh, ico: &Mesh, kind: Kind) {
         b.sized(bm, pos, Vec3::new(0.07, sy, 0.17), wood_d);
         b.sized(bm, pos, Vec3::new(sx, 0.07, 0.17), wood_d);
         b.sized(bm, pos + Vec3::new(0.0, -sy / 2.0 - 0.17, 0.08), Vec3::new(sx + 0.4, 0.09, 0.26), wood_d);
-        b.sized(bm, pos + Vec3::new(0.0, -sy / 2.0 - 0.1, 0.09), Vec3::new(sx + 0.3, 0.06, 0.2), snow);
+        shelf_snow(b, bm, pos + Vec3::new(0.0, -sy / 2.0 - 0.1, 0.09), Vec3::new(sx + 0.3, 0.06, 0.2), snow);
         for sd in [-1.0f32, 1.0] {
             b.sized(bm, pos + Vec3::new(sd * (sx / 2.0 + 0.26), 0.0, 0.03), Vec3::new(0.24, sy + 0.12, 0.08), shutter);
         }
@@ -85,11 +88,8 @@ fn dress(b: &mut MeshBuf, bm: &Mesh, ico: &Mesh, kind: Kind) {
     b.sized(bm, lp + Vec3::new(0.0, 0.0, -0.1), Vec3::new(0.06, 0.06, 0.2), wood_d);
     b.sized(bm, lp + Vec3::new(0.0, 0.2, 0.0), Vec3::new(0.32, 0.06, 0.32), wood_d);
     b.sized(bm, lp + Vec3::new(0.0, -0.18, 0.0), Vec3::new(0.27, 0.05, 0.27), wood_d);
-    b.sized(bm, lp + Vec3::new(0.0, 0.25, 0.0), Vec3::new(0.2, 0.05, 0.2), snow);
-    let kc = match kind {
-        Kind::B(i) => i as i32,
-        Kind::Chapel => 6,
-    };
+    shelf_snow(b, bm, lp + Vec3::new(0.0, 0.25, 0.0), Vec3::new(0.2, 0.05, 0.2), snow);
+    let kc = super::kind_code(kind) as i32;
     for k in 0..10 {
         let a = TAU * k as f32 / 10.0 + hash(k, kc) * 0.3;
         let (w, h) = (1.3 + hash(k, kc + 9) * 0.9, 0.5 + hash(k + 3, kc) * 0.35);
@@ -119,7 +119,7 @@ pub fn building_mesh(kind: Kind, bm: &Mesh, cone: &Mesh, cyl: &Mesh, ico: &Mesh)
     let dark = c(20, 18, 18);
 
     b.sized(bm, Vec3::new(0.0, 0.15, 0.0), Vec3::new(7.4, 0.3, 6.6), stone_d);
-    b.sized(bm, Vec3::new(0.0, 0.32, 0.0), Vec3::new(7.0, 0.1, 6.2), snow);
+    shelf_snow(&mut b, bm, Vec3::new(0.0, 0.32, 0.0), Vec3::new(7.0, 0.1, 6.2), snow);
 
     let prism = |w: f32, d: f32, h: f32| prism_mesh(w, d, h);
     match kind {
@@ -253,6 +253,63 @@ pub fn building_mesh(kind: Kind, bm: &Mesh, cone: &Mesh, cyl: &Mesh, ico: &Mesh)
             b.sized(bm, Vec3::new(0.0, 1.1, 2.93), Vec3::new(1.0, 1.9, 0.12), wood_d);
             b.sized(bm, Vec3::new(0.0, 0.4, 3.4), Vec3::new(1.8, 0.2, 0.9), stone);
         }
+        Kind::Store => {
+            walls(&mut b, bm, 5.6, 2.5, 4.2, 0.0, -0.3, plank);
+            for k in 0..4 {
+                b.sized(bm, Vec3::new(0.0, 0.62 + k as f32 * 0.6, 1.82), Vec3::new(5.6, 0.1, 0.06), wood_d);
+            }
+            let p = prism(6.1, 4.7, 1.15);
+            roof(&mut b, &p, bm, 6.1, 4.7, 1.15, 2.8, 0.0, -0.3, slate);
+            // ворота: створ в раме и косые тяги — склад должен читаться как склад
+            b.sized(bm, Vec3::new(0.8, 1.3, 1.83), Vec3::new(2.5, 2.4, 0.12), wood_d);
+            b.sized(bm, Vec3::new(0.8, 1.25, 1.95), Vec3::new(2.0, 2.0, 0.08), dark);
+            for k in 0..3 {
+                b.rot(bm, Vec3::new(0.2 + k as f32 * 0.6, 1.25, 2.0), Vec3::new(0.1, 2.1, 0.05),
+                      Quat::from_rotation_z(if k % 2 == 0 { 0.5 } else { -0.5 }), steel);
+            }
+            b.sized(bm, Vec3::new(0.8, 2.62, 2.4), Vec3::new(3.1, 0.14, 1.2), wood);
+            for sx in [-1.0f32, 1.0] {
+                b.sized(bm, Vec3::new(0.8 + sx * 1.35, 2.15, 2.9), Vec3::new(0.14, 1.05, 0.14), wood_d);
+            }
+            // товар снаружи: ящики у стены и бочки в ряд
+            for k in 0..3 {
+                let s = 0.78 + 0.2 * k as f32;
+                b.rot(bm, Vec3::new(-2.6 + k as f32 * 0.55, 0.35 + s / 2.0, -1.4 + k as f32 * 0.8),
+                      Vec3::new(s, s, s), Quat::from_rotation_y(0.34 * k as f32),
+                      if k == 1 { wood } else { wood_d });
+            }
+            for k in 0..3 {
+                b.add(cyl, Transform::from_xyz(2.5, 0.78, -2.4 + k as f32 * 0.85).with_scale(Vec3::new(0.62, 0.9, 0.62)), c(112, 84, 58));
+                b.add(cyl, Transform::from_xyz(2.5, 1.24, -2.4 + k as f32 * 0.85).with_scale(Vec3::new(0.56, 0.07, 0.56)), steel);
+            }
+            b.sized(bm, Vec3::new(-1.2, 0.55, 2.6), Vec3::new(2.2, 0.2, 1.4), wood);
+        }
+        Kind::Barn => {
+            // амбар на каменном подкладке: зерно не должно касаться мёрзлой земли
+            b.sized(bm, Vec3::new(0.0, 0.62, -0.2), Vec3::new(5.7, 0.45, 4.1), stone);
+            walls(&mut b, bm, 5.1, 2.7, 3.5, 0.0, -0.2, wood);
+            for k in 0..4 {
+                b.sized(bm, Vec3::new(0.0, 1.15 + k as f32 * 0.62, 1.56), Vec3::new(5.1, 0.12, 0.06), wood_d);
+            }
+            let p = prism(5.6, 4.0, 1.7);
+            roof(&mut b, &p, bm, 5.6, 4.0, 1.7, 3.0, 0.0, -0.2, c(150, 92, 70));
+            b.sized(bm, Vec3::new(-1.3, 1.5, 1.57), Vec3::new(1.3, 2.1, 0.12), wood_d);
+            b.sized(bm, Vec3::new(-1.3, 1.5, 1.66), Vec3::new(1.0, 1.8, 0.06), dark);
+            b.sized(bm, Vec3::new(-1.3, 0.95, 2.15), Vec3::new(1.6, 0.22, 1.0), stone_d);
+            // сеноподъёмник: рама у стены, блок и верёвка к загрузочному люку
+            b.sized(bm, Vec3::new(1.2, 2.55, 1.57), Vec3::new(1.4, 0.95, 0.14), dark);
+            for sx in [0.6f32, 1.8] {
+                b.sized(bm, Vec3::new(sx, 1.5, 2.45), Vec3::new(0.16, 3.0, 0.16), wood_d);
+            }
+            b.sized(bm, Vec3::new(1.2, 3.06, 2.1), Vec3::new(1.5, 0.16, 0.8), wood);
+            b.add(cyl, Transform::from_xyz(1.2, 2.9, 2.35).with_rotation(Quat::from_rotation_x(PI / 2.0)).with_scale(Vec3::new(0.34, 0.14, 0.34)), steel);
+            b.sized(bm, Vec3::new(1.2, 1.95, 2.35), Vec3::new(0.06, 1.8, 0.06), plank);
+            // мешки у входа — их таскают в дом и обратно
+            for k in 0..3 {
+                b.add(ico, Transform::from_xyz(-2.5 + k as f32 * 0.62, 0.68, 2.25 - (k % 2) as f32 * 0.5)
+                    .with_scale(Vec3::new(0.62, 0.42, 0.5)), c(198, 172, 128));
+            }
+        }
         _ => {}
     }
     dress(&mut b, bm, ico, kind);
@@ -345,10 +402,11 @@ pub struct Tent(pub usize);
 /// Стоит по кругу у стен и с каждым уровнем прибавляется по единице.
 pub fn gear_mesh(level: usize, bm: &Mesh, cyl: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
-    let wood = c(132, 92, 58);
-    let wood_d = c(104, 72, 46);
-    let steel = c(150, 160, 178);
+    let wood = c(122, 88, 60);
+    let wood_d = c(86, 62, 44);
+    let steel = c(140, 150, 166);
     let amber = c(255, 196, 110);
+    let snow = c(238, 246, 255);
     let n = (level - 1).min(8);
     for j in 0..n {
         let a = 0.7 + j as f32 * (std::f32::consts::TAU / 8.0) + 0.15;
@@ -359,6 +417,7 @@ pub fn gear_mesh(level: usize, bm: &Mesh, cyl: &Mesh) -> Mesh {
                 // ящик с крышкой
                 b.sized(bm, Vec3::new(x, 0.35, z), Vec3::new(0.8, 0.7, 0.8), wood);
                 b.sized(bm, Vec3::new(x, 0.74, z), Vec3::new(0.88, 0.08, 0.88), wood_d);
+                shelf_snow(&mut b, bm, Vec3::new(x, 0.84, z), Vec3::new(0.8, 0.08, 0.8), snow);
             }
             1 => {
                 // бочка-цистерна
@@ -373,6 +432,7 @@ pub fn gear_mesh(level: usize, bm: &Mesh, cyl: &Mesh) -> Mesh {
                 // дымовая труба
                 b.add(cyl, Transform::from_xyz(x, 1.0, z).with_scale(Vec3::new(0.45, 2.0, 0.45)), steel);
                 b.sized(bm, Vec3::new(x, 2.06, z), Vec3::new(0.64, 0.12, 0.64), wood_d);
+                shelf_snow(&mut b, bm, Vec3::new(x, 2.17, z), Vec3::new(0.58, 0.1, 0.58), snow);
             }
         }
     }
@@ -492,10 +552,7 @@ pub fn spawn_tents(commands: &mut Commands, art: &Art) {
 
 pub fn spawn_building(commands: &mut Commands, art: &Art, kind: Kind, i: usize) -> Entity {
     let p = plot_pos(i);
-    let idx = match kind {
-        Kind::B(b) => b,
-        Kind::Chapel => 6,
-    };
+    let idx = super::kind_code(kind);
     let root = commands
         .spawn((
             Mesh3d(art.m.building[idx].clone()),
@@ -666,10 +723,7 @@ pub fn update_plots(
             if plots.slots[i].is_none() && ring_unlocked(g, plot_ring(i)) {
                 let (w, st) = super::kind_cost(g, k);
                 let ok = g.res[1] >= w && g.res[3] >= st && g.used() < g.capacity();
-                let idx = match k {
-                    Kind::B(b) => b,
-                    Kind::Chapel => 6,
-                };
+                let idx = super::kind_code(k);
                 mesh.0 = art.m.building[idx].clone();
                 mat.0 = if ok { art.ghost_ok.clone() } else { art.ghost_bad.clone() };
                 let p = plot_pos(i);
@@ -763,7 +817,12 @@ pub fn obstacles(plots: Res<Plots>, mut blocks: ResMut<crate::world::Blockers>, 
         .enumerate()
         .filter_map(|(i, s)| {
             s.map(|k| {
-                let r = if k == crate::world::Kind::Chapel { 3.4 } else { 2.9 };
+                let r = match k {
+                    crate::world::Kind::Chapel => 3.4,
+                    crate::world::Kind::Store => 3.2,
+                    crate::world::Kind::Barn => 3.1,
+                    _ => 2.9,
+                };
                 (plot_pos(i), r)
             })
         })
@@ -795,6 +854,17 @@ pub fn residents(g: &frostbound::sim::Game, kind: Kind) -> usize {
             let avg = g.work[b] as f32 / g.count[b].max(1) as f32;
             (avg.round() as usize).min(4)
         }
+        Kind::Store => {
+            let h = g.hour % 24.0;
+            if (8.0..17.0).contains(&h) {
+                2
+            } else if (6.0..20.0).contains(&h) {
+                1
+            } else {
+                0
+            }
+        }
+        Kind::Barn => usize::from((9.0..16.0).contains(&(g.hour % 24.0))),
         Kind::Chapel => {
             let h = g.hour % 24.0;
             let (storm, _) = g.storm_info();

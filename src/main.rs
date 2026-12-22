@@ -69,6 +69,8 @@ pub struct Hud {
     pub settings_from: Screen,
     /// Строка ссылки, которую только что скопировали во вкладке «Соцсети».
     pub copied: Option<usize>,
+    /// Счётчик нажатий «Проверить звук»: сигнал уходит в очередь, когда число меняется.
+    pub test_sound: u32,
 }
 impl Hud {
     fn new(autoplay: bool) -> Self {
@@ -110,6 +112,7 @@ impl Hud {
             settings_tab: settings_at.unwrap_or(0),
             settings_from: Screen::Menu,
             copied: None,
+            test_sound: 0,
         };
         // FB_CAM="yaw,pitch,dist,tx,tz" — стартовый ракурс для съёмки кадров
         if let Ok(cam) = std::env::var("FB_CAM") {
@@ -258,10 +261,10 @@ fn spawn_camera(mut commands: Commands) {
             ..Bloom::NATURAL
         },
         Tonemapping::TonyMcMapface,
-        AmbientLight { color: Color::srgb_u8(150, 176, 220), brightness: 26.0, ..default() },
+        AmbientLight { color: Color::srgb_u8(158, 182, 222), brightness: 26.0, ..default() },
         DistanceFog {
-            color: Color::srgb_u8(196, 214, 234),
-            falloff: FogFalloff::ExponentialSquared { density: 0.0017 },
+            color: Color::srgb_u8(176, 196, 224),
+            falloff: FogFalloff::ExponentialSquared { density: 0.0019 },
             ..default()
         },
     ));
@@ -326,7 +329,7 @@ fn main() {
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Frostbound — последний генератор".into(),
+                title: frostbound::i18n::tr("Frostbound — последний генератор").into(),
                 resolution: window_size.into(),
                 mode: if conf.fullscreen {
                     WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
@@ -406,8 +409,24 @@ fn main() {
             (audio::bridge, audio::play, audio::score).chain().after(run_sim),
         )
         .add_systems(Update, settings::apply)
+        .add_systems(Update, window_title)
         .add_systems(EguiPrimaryContextPass, hud::ui_system)
         .run();
+}
+
+/// Заголовок окна ставится один раз при старте, а язык в настройках переключается на лету.
+fn window_title(
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut last: Local<Option<frostbound::i18n::Lang>>,
+) {
+    let lang = frostbound::i18n::get();
+    if *last == Some(lang) {
+        return;
+    }
+    *last = Some(lang);
+    if let Ok(mut win) = windows.single_mut() {
+        win.title = frostbound::i18n::tr("Frostbound — последний генератор").into();
+    }
 }
 
 /// Сетевая синхронизация: хост принимает команды и рассылает снимки, гость применяет снимки.
@@ -491,6 +510,10 @@ fn net_system(
     }
 }
 
+/// Реальных секунд на один тик симуляции. Тик двигает мир на sim::DT часов, поэтому
+/// сутки длятся 240 * TICK_SECS / скорость секунд: ×1 — две минуты, ×4 — полминуты.
+const TICK_SECS: f32 = 0.5;
+
 fn run_sim(time: Res<Time>, mut s: ResMut<Sess>, hud: Res<Hud>, net: Res<net::Net>) {
     if net.role == net::Role::Client {
         return; // у гостя город считает хост
@@ -501,15 +524,15 @@ fn run_sim(time: Res<Time>, mut s: ResMut<Sess>, hud: Res<Hud>, net: Res<net::Ne
     }
     s.acc += time.delta_secs() * s.speed as f32;
     let mut n = 0;
-    while s.acc >= 0.1 && n < 40 {
+    while s.acc >= TICK_SECS && n < 40 {
         if hud.autoplay {
             sim::bot_step(&mut s.game);
         }
         s.game.tick();
-        s.acc -= 0.1;
+        s.acc -= TICK_SECS;
         n += 1;
     }
-    if s.acc > 0.5 {
+    if s.acc > TICK_SECS * 8.0 {
         s.acc = 0.0;
     }
 }
@@ -581,6 +604,8 @@ fn input(
         (KeyCode::KeyT, Kind::B(4)),
         (KeyCode::KeyY, Kind::B(5)),
         (KeyCode::KeyU, Kind::Chapel),
+        (KeyCode::KeyI, Kind::Store),
+        (KeyCode::KeyO, Kind::Barn),
     ];
     for (k, kind) in hotkeys {
         if keys.just_pressed(k) {

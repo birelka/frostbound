@@ -77,6 +77,30 @@ pub fn tr(ru: &'static str) -> &'static str {
     ru
 }
 
+/// Перевод строки с подстановкой: `trf("Склад держит до {0}", &[&cap])`.
+/// Шаблон с `{0}`, `{1}` ... лежит в TABLE, значения подставляются по порядку.
+pub fn trf(ru: &str, args: &[String]) -> String {
+    let mut out = TABLE.iter()
+        .find(|(r, ..)| *r == ru)
+        .map(|&(_, en, de, uk)| match get() {
+            Lang::Ru => ru.to_string(),
+            Lang::En => en.to_string(),
+            Lang::De => de.to_string(),
+            Lang::Uk => uk.to_string(),
+        })
+        .unwrap_or_else(|| ru.to_string());
+    for (i, a) in args.iter().enumerate() {
+        out = out.replace(&format!("{{{i}}}"), a);
+    }
+    out
+}
+
+/// Перевод строки, собранной в рантайме: имена мест и шаблоны журнала приходят как `String`,
+/// где `tr(&'static str)` уже не работает.
+pub fn trs(ru: &str) -> String {
+    trf(ru, &[])
+}
+
 /// (русский, English, Deutsch, Українська)
 #[rustfmt::skip]
 static TABLE: &[(&str, &str, &str, &str)] = &[
@@ -138,7 +162,7 @@ static TABLE: &[(&str, &str, &str, &str)] = &[
     ("Жидкая похлёбка", "Thin soup", "Dünne Suppe", "Рідка юшка"),
     ("Еды на 40% меньше уходит, падает настроение", "40% less food used, morale drops", "40% weniger Essensverbrauch, schlechtere Stimmung", "Їжі на 40% менше, падає настрій"),
     ("+4°C и новые участки на уровнях 1, 3, 5", "+4°C and new plots at levels 1, 3, 5", "+4°C und neue Grundstücke auf Stufe 1, 3, 5", "+4°C і нові ділянки на рівнях 1, 3, 5"),
-    ("Диспетчерская раздаёт работу сама.", "The dispatcher assigns work by itself.", "Die Leitstelle teilt die Arbeit selbst zu.", "Диспетчерська роздає роботу сама."),
+    ("Диспетчерская раздаёт работу сама.", "The dispatch center hands out the work on its own.", "Die Leitstelle teilt die Arbeit selbst zu.", "Диспетчерська роздає роботу сама."),
     ("утеплите город", "insulate the town", "Stadt isolieren", "утепліть місто"),
     ("Свободный участок", "Free plot", "Freies Grundstück", "Вільна ділянка"),
     ("Shift — по 5", "Shift — by 5", "Shift — in 5er-Schritten", "Shift — по 5"),
@@ -157,6 +181,10 @@ static TABLE: &[(&str, &str, &str, &str)] = &[
     ("еда, но жжёт уголь и нужен тёплый город", "food, burns coal and needs a warm town", "Essen, verbraucht Kohle und braucht eine warme Stadt", "їжа, палить вугілля і потрібне тепле місто"),
     ("сталь из угля", "steel from coal", "Stahl aus Kohle", "сталь з вугілля"),
     ("лечит больных", "treats the sick", "heilt Kranke", "лікує хворих"),
+    ("Склад", "Storage", "Lager", "Склад"),
+    ("Амбар", "Granary", "Getreidespeicher", "Комора"),
+    ("Добываемое теперь где-то помещается", "There is room now for what we bring in", "Was wir hereinbringen, hat jetzt Platz", "Здобуте тепер має де розміститись"),
+    ("Зерно под замком: налёт унесёт меньше", "Grain under lock: a raid carries off less", "Korn unter Schloss: ein Angriff trägt weniger weg", "Зерно під замком: наліт забере менше"),
     // --- ресурсы, тепло, улучшения ---
     ("Уголь", "Coal", "Kohle", "Вугілля"),
     ("Дерево", "Wood", "Holz", "Дерево"),
@@ -215,6 +243,35 @@ static TABLE: &[(&str, &str, &str, &str)] = &[
     ("ищут новые места", "searching for new places", "suchen neue Orte", "шукають нові місця"),
     ("Здесь ещё не ступала нога разведчика — отправьте разведку за кромку леса.", "No scout has set foot here yet — send scouts beyond the forest edge.", "Hier war noch kein Späher — schicke Späher über den Waldrand hinaus.", "Тут ще не ступала нога розвідника — надішліть розвідку за край лісу."),
     ("Клик по открытому месту — экспедиция. Неизвестные места серые, со знаком вопроса.", "Click a discovered place to send an expedition. Unknown places are grey with a question mark.", "Klick auf einen entdeckten Ort startet eine Expedition. Unbekannte Orte sind grau mit Fragezeichen.", "Клік по відкритому місцю — експедиція. Невідомі місця сірі, зі знаком питання."),
+    ("км", "km", "km", "км"),
+    ("даёт надежду", "brings hope", "bringt Hoffnung", "дає надію"),
+    ("не хватает", "not enough", "nicht genug", "не вистачає"),
+    ("нет места", "no room", "kein Platz", "немає місця"),
+    ("достроено", "built out", "ausgebaut", "достбудовано"),
+    ("БУРЯ · ещё {0} ч", "STORM · {0} h left", "STURM · noch {0} h", "БУРЯ · ще {0} год"),
+    ("Буря через {0} ч", "Storm in {0} h", "Sturm in {0} h", "Буря через {0} год"),
+    ("Участок закрыт: нужно утепление {0} ур.", "Plot locked: insulation level {0} needed", "Feld gesperrt: Dämmstufe {0} nötig", "Ділянка зачинена: потрібне утеплення {0} р."),
+    ("Часовня ×{0}: даёт надежду", "Chapel ×{0}: brings hope", "Kapelle ×{0}: bringt Hoffnung", "Часовня ×{0}: дає надію"),
+    ("Дней", "Days", "Tage", "Днів"),
+    ("свободно", "free", "frei", "вільні"),
+    ("Рабочих {0}/{1}", "Workers {0}/{1}", "Arbeiter {0}/{1}", "Робітників {0}/{1}"),
+    ("{0}: +{1}°C, {2} угля/ч", "{0}: +{1}°C, {2} coal/h", "{0}: +{1}°C, {2} Kohle/Std.", "{0}: +{1}°C, {2} вугілля/год"),
+    ("Развести огонь · {0} дер.", "Light the fire · {0} wood", "Feuer machen · {0} Holz", "Розвести вогонь · {0} дер."),
+    ("Нужно {0} дерева", "Needs {0} wood", "Braucht {0} Holz", "Потрібно {0} дерева"),
+    ("Утепление {0}/8", "Insulation {0}/8", "Dämmung {0}/8", "Утеплення {0}/8"),
+    ("Буря позади", "The storm is behind you", "Der Sturm liegt hinter euch", "Буря позаду"),
+    ("Выжили {0} человек", "{0} people survived", "{0} Menschen haben überlebt", "{0} людей вижили"),
+    ("Условные знаки", "Legend", "Legende", "Умовні знаки"),
+    ("Опасность", "Danger", "Gefahr", "Небезпека"),
+    ("{0} из {1} мест", "{0} of {1} places", "{0} von {1} Orten", "{0} з {1} місць"),
+    ("Разведка ищет новые места", "The scouts are looking for new places", "Die Späher suchen neue Orte", "Розвідка шукає нові місця"),
+    ("пройдено {0}% пути", "{0}% of the road covered", "{0}% des Weges geschafft", "пройдено {0}% шляху"),
+    ("в пути ещё {0} ч", "{0} h still on the road", "noch {0} h unterwegs", "у дорозі ще {0} год"),
+    ("Буря за кромкой леса", "A storm rages beyond the forest edge", "Ein Sturm tobt über dem Waldrand", "Буря за краєм лісу"),
+    ("Неизвестное место", "Unknown place", "Unbekannter Ort", "Невідоме місце"),
+    ("Отправьте разведку за кромку леса.", "Send scouts beyond the forest edge.", "Schicke Späher über den Waldrand hinaus.", "Надішліть розвідку за край лісу."),
+    ("Клик — отправить отряд", "Click to send the party", "Klick schickt den Trupp los", "Клік — надіслати загін"),
+    ("отряд уже в пути", "the party is already on the road", "der Trupp ist schon unterwegs", "загін уже в дорозі"),
     ("Озеро", "Lake", "See", "Озеро"),
     ("Рудник", "Mine", "Erzgrube", "Рудник"),
     ("Рыбное место", "Fishing spot", "Fischgrund", "Рибне місце"),
@@ -301,6 +358,18 @@ static TABLE: &[(&str, &str, &str, &str)] = &[
     ("погибло", "dead", "tot", "загинуло"),
     ("Горит", "Burning", "Verbrauch", "Горить"),
     ("угля/ч", "coal/h", "Kohle/Std.", "вугілля/год"),
+    // --- склад и амбар ---
+    ("дер.", "wood", "Holz", "дер."),
+    ("ст.", "steel", "Stahl", "стал."),
+    ("Стоимость: {0}", "Cost: {0}", "Kosten: {0}", "Вартість: {0}"),
+    ("построено {0}/{1}", "built {0}/{1}", "gebaut {0}/{1}", "побудовано {0}/{1}"),
+    ("{0}: склад держит до {1}, всё сверх — добыча впустую", "{0}: the store holds up to {1}, anything above is gathered in vain", "{0}: das Lager fasst bis zu {1}, darüber wird umsonst gefördert", "{0}: склад тримає до {1}, усе понад — даремне добування"),
+    ("Склад полон: добыча уходит впустую", "Store full: gathering goes to waste", "Lager voll: Förderung verpufft", "Склад повний: видобуток даремний"),
+    ("{0}: до {1} → до {2}", "{0}: up to {1} → up to {2}", "{0}: bis {1} → bis {2}", "{0}: до {1} → до {2}"),
+    ("всё, что не влезет, рабочие добывают впустую", "whatever does not fit is gathered for nothing", "was nicht hineinpasst, wird umsonst gefördert", "усе, що не влізе, добувається даремно"),
+    ("при прорыве налёт уносит {0}% еды, без амбара — {1}%", "a breach costs {0}% of food, without a granary {1}%", "ein Durchbruch kostet {0}% der Nahrung, ohne Speicher {1}%", "прорив забирає {0}% їжі, без комори — {1}%"),
+    ("Склад ×{0}: предел запаса", "Storage ×{0}: stock limit", "Lager ×{0}: Vorratsgrenze", "Склад ×{0}: межа запасу"),
+    ("Амбар ×{0}: при прорыве уходит {1}% еды, а не {2}%", "Granary ×{0}: a breach takes {1}% of food, not {2}%", "Speicher ×{0}: ein Durchbruch raubt {1}% statt {2}% der Nahrung", "Комора ×{0}: прорив забирає {1}% їжі, а не {2}%"),
     // --- окно настроек ---
     ("Настройки", "Settings", "Einstellungen", "Налаштування"),
     ("Игра", "Game", "Spiel", "Гра"),
@@ -318,6 +387,9 @@ static TABLE: &[(&str, &str, &str, &str)] = &[
     ("Музыка", "Music", "Musik", "Музика"),
     ("Эффекты", "Effects", "Effekte", "Ефекти"),
     ("Громкость применяется сразу, в том же кадре — перезапуск не нужен.", "Volume applies in the same frame — no restart needed.", "Die Lautstärke gilt sofort im selben Frame — kein Neustart nötig.", "Гучність застосовується одразу, у тому ж кадрі — перезапуск не потрібен."),
+    ("Проверить звук", "Test sound", "Ton testen", "Перевірити звук"),
+    ("Общая громкость на нуле — поднимите ползунок, иначе проверку не слышно.", "Master volume is at zero — raise the slider, otherwise the test is inaudible.", "Die Gesamtlautstärke steht auf Null — Regler anheben, sonst ist der Test nicht hörbar.", "Загальна гучність на нулі — підніміть повзунок, інакше перевірку не чути."),
+    ("Слышны оба удара — вывод работает. Тишина чаще всего значит, что система направила звук на другое устройство: проверьте динамик в настройках ОС.", "If both beats are audible, the output works. Silence usually means the system routed audio to another device — check the speaker in your OS settings.", "Sind beide Schläge hörbar, funktioniert der Ausgang. Stille bedeutet meist, dass das System den Ton an ein anderes Gerät leitet — Lautsprecher in den Einstellungen des Betriebssystems prüfen.", "Чути обидва удари — вивід працює. Тиша найчастіше означає, що система направила звук на інший пристрій: перевірте динамік у налаштуваннях ОС."),
     ("Полный экран", "Fullscreen", "Vollbild", "Повний екран"),
     ("Без рамок и заголовка окна — игра занимает весь монитор.", "No window borders or title bar — the game fills the monitor.", "Ohne Rahmen und Titelleiste — das Spiel füllt den Monitor.", "Без рамок і заголовка вікна — гра займає весь монітор."),
     ("Вертикальная синхронизация", "Vertical sync", "Vertikale Synchronisation", "Вертикальна синхронізація"),
@@ -337,4 +409,73 @@ static TABLE: &[(&str, &str, &str, &str)] = &[
     ("Сообщить об ошибке", "Report a bug", "Fehler melden", "Повідомити про помилку"),
     ("завести issue на GitHub", "open a GitHub issue", "ein GitHub-Issue anlegen", "завести issue на GitHub"),
     ("страница игры и новости", "game page and news", "Spielseite und Neuigkeiten", "сторінка гри та новини"),
+    // Сетевая панель: строки добавились вместе с коопом на четверых, а строк в таблице не было,
+    // поэтому в EN/DE/UK панель показывала русский.
+    ("Игра по сети: до четырёх", "Network play: up to four", "Netzwerkspiel: bis zu vier", "Гра мережею: до чотирьох"),
+    ("Хост", "Host", "Host", "Хост"),
+    ("Игрок", "Player", "Spieler", "Гравець"),
+    ("в игре", "in the game", "im Spiel", "у грі"),
+    ("это вы", "that's you", "das bist du", "це ви"),
+    ("Игроков в этом городе", "Players in this town", "Spieler in dieser Stadt", "Гравців у цьому місті"),
+    ("Назовите этот адрес друзьям. Вы в одной сети Wi-Fi или LAN.", "Give this address to your friends. You need to be on the same Wi-Fi or LAN.", "Gebt diese Adresse euren Freunden. Ihr müsst im selben WLAN oder LAN sein.", "Назвіть цю адресу друзям. Ви маєте бути в одній мережі Wi-Fi або LAN."),
+    ("Склад держит до {0}", "Storage holds up to {0}", "Lager fasst bis zu {0}", "Склад тримає до {0}"),
+    // Строки, которые были в интерфейсе, но в таблицу не попадали: их видно было только в EN/DE/UK.
+    ("/ч", "/h", "/h", "/год"),
+    ("Frostbound — последний генератор", "Frostbound — the last generator", "Frostbound — der letzte Generator", "Frostbound — останній генератор"),
+    ("Сход · {0}", "Assembly · {0}", "Versammlung · {0}", "Схід · {0}"),
+    ("за {0}", "for {0}", "dafür {0}", "за {0}"),
+    ("против {0}", "against {0}", "dagegen {0}", "проти {0}"),
+    ("защита {0}", "defense {0}", "Verteidigung {0}", "захист {0}"),
+    ("Ур. {0}: +10% к выработке · {1}", "Lv. {0}: +10% output · {1}", "Stufe {0}: +10 % Ertrag · {1}", "Рів. {0}: +10 % до виробітку · {1}"),
+    ("Частокол вокруг города: +2 к защите. Ближайший налёт: сила {0} против защиты {1}.", "A palisade around the town: +2 defense. Next raid: strength {0} against defense {1}.", "Palisade um die Stadt: +2 Verteidigung. Nächster Angriff: Stärke {0} gegen Verteidigung {1}.", "Палісад навколо міста: +2 до захисту. Найближчий наліт: сила {0} проти захисту {1}."),
+    ("Укрепить · {0} ({1}/16)", "Fortify · {0} ({1}/16)", "Befestigen · {0} ({1}/16)", "Укріпити · {0} ({1}/16)"),
+    ("идут в «{0}»", "heading to “{0}”", "nach „{0}“", "курс на «{0}»"),
+    ("Разведать неизвестное · {0} еды", "Scout the unknown · {0} food", "Unbekanntes erkunden · {0} Nahrung", "Розвідати невідоме · {0} їжі"),
+    ("в брандмауэре Windows (порт {0}).", "in the Windows firewall (port {0}).", "in der Windows-Firewall (Port {0}).", "у брандмауері Windows (порт {0})."),
+    // Хроника. Шаблон хранится в русском виде (см. sim::LogLine), поэтому перевод нужен и ему,
+    // и всем подстановкам, которые приходят именами: иначе в коопе клиент читает журнал хоста.
+    ("Генератор холодный, огонь не разведён. Люди ждут в темноте.", "The generator is cold, no fire is lit. People wait in the dark.", "Der Generator ist kalt, kein Feuer angezündet. Die Leute warten in der Dunkelheit.", "Генератор холодний, вогонь не розведено. Люди чекають у темряві."),
+    ("Разведите огонь и добудьте уголь, пока мороз не забрал своё.", "Light the fire and dig coal before the frost takes its toll.", "Zündet das Feuer an und fördert Kohle, bevor der Frost seinen Zoll fordert.", "Розведіть вогонь і добувайте вугілля, доки мороз не забрав своє."),
+    ("Разведчики ушли за кромку леса искать новые места.", "The scouts went past the treeline to look for new places.", "Die Späher zogen über die Waldgrenze und suchen neue Stellen.", "Розвідчики пішли за кромку лісу шукати нові місця."),
+    ("В подземелье нужен отряд с оружием: его куёт мастерская.", "The dungeon needs an armed party: the workshop forges the weapons.", "Für die Gruft braucht man eine bewaffnete Gruppe: die Werkstatt schmiedet die Waffen.", "У підземеллі потрібен загін зі зброєю: її кує майстерня."),
+    ("Отряд ушёл к месту «{0}».", "The party left for “{0}”.", "Die Gruppe zog nach „{0}“ los.", "Загін пішов до місця «{0}»."),
+    ("Разведка донесла: {0} «{1}» — {2}.", "Scouts report: {0} “{1}” — {2}.", "Der Spähtrupp meldet: {0} „{1}“ — {2}.", "Розвідка передала: {0} «{1}» — {2}."),
+    ("Разведчики обошли всё вокруг: новых мест не осталось.", "The scouts covered everything around: no new places are left.", "Die Späher haben die ganze Umgebung abgesucht: keine neuen Stellen mehr.", "Розвідчики обійшли все довкола: нових місць не лишилось."),
+    ("Экспедиция к месту «{0}» вернулась: +{1} угля, +{2} дерева, +{3} еды, +{4} стали.{5}", "The trip to “{0}” came back: +{1} coal, +{2} wood, +{3} food, +{4} steel.{5}", "Die Expedition nach „{0}“ ist zurück: +{1} Kohle, +{2} Holz, +{3} Nahrung, +{4} Stahl.{5}", "Експедиція до місця «{0}» повернулася: +{1} вугілля, +{2} деревини, +{3} їжі, +{4} сталі.{5}"),
+    (" Часть добычи не влезла — пришлось оставить на месте.", " Part of the haul did not fit and was left behind.", " Ein Teil der Beute passte nicht hinein und blieb liegen.", " Частину здобичі не вмістилось — лишили на місці."),
+    ("Экспедиция к месту «{0}» потеряла человека.", "The trip to “{0}” lost a person.", "Die Expedition nach „{0}“ hat einen Menschen verloren.", "Експедиція до місця «{0}» втратила людину."),
+    ("Склад №{0}: теперь можно держать {1} угля, {2} дерева, {3} еды и {4} стали.", "Storage #{0}: now you can keep {1} coal, {2} wood, {3} food and {4} steel.", "Lager #{0}: jetzt passen {1} Kohle, {2} Holz, {3} Nahrung und {4} Stahl hinein.", "Склад №{0}: тепер можна тримати {1} вугілля, {2} деревини, {3} їжі та {4} сталі."),
+    ("Амбар №{0}: при прорыве налёт унесёт {1}% еды вместо {2}%.", "Barn #{0}: if they break through, the raid takes {1}% of the food instead of {2}%.", "Scheune #{0}: Beim Durchbruch trägt der Angriff {1} % der Nahrung davon statt {2} %.", "Амбар №{0}: при прориві наліт унесе {1}% їжі замість {2}%."),
+    ("Построена часовня: люди чуть увереннее смотрят вперёд.", "A chapel is standing: people look ahead a little more surely.", "Die Kapelle ist gebaut: Die Menschen blicken etwas zuversichtlicher nach vorn.", "Побудовано каплицю: люди дещо впевненіше дивляться вперед."),
+    ("Огонь разожжён: генератор гудит, в город вернулось тепло.", "The fire is lit: the generator hums and warmth came back to town.", "Das Feuer ist entzündet: Der Generator brummt, Wärme kehrte in die Stadt zurück.", "Вогонь розведено: генератор гуде, у місто повернулось тепло."),
+    ("{0}: уровень {1} — работа быстрее, здание краше.", "{0}: level {1} — work runs faster, the building looks better.", "{0}: Stufe {1} — die Arbeit läuft schneller, das Gebäude ist schöner.", "{0}: рівень {1} — робота швидша, будівля гарніша."),
+    ("Построено укрепление: защита города {0} из 16.", "A fortification is built: town defense {0} of 16.", "Befestigung gebaut: Stadtverteidigung {0} von 16.", "Побудовано укріплення: захист міста {0} з 16."),
+    ("Налёт отбит: защита {0} против {1}.", "Raid repelled: defense {0} against {1}.", "Angriff abgewehrt: Verteidigung {0} gegen {1}.", "Наліт відбито: захист {0} проти {1}."),
+    ("Налёт прорвался ({0} против {1}): погибло {2}, унесено {3} еды.", "The raid broke through ({0} against {1}): {2} died, {3} food was taken.", "Der Angriff ist durchgebrochen ({0} gegen {1}): {2} Tote, {3} Nahrung geraubt.", "Наліт прорвався ({0} проти {1}): загинуло {2}, винесено {3} їжі."),
+    ("Началась буря! Топите сильнее и берегите людей.", "The storm begins! Stoke harder and protect the people.", "Der Sturm beginnt! Heizen Sie stärker und schützen Sie die Leute.", "Почалась буря! Топіть сильніше і бережіть людей."),
+    ("Буря утихла.", "The storm has passed.", "Der Sturm hat sich gelegt.", "Буря вщухла."),
+    ("За сутки умерло: {0}.", "Died in a day: {0}.", "Tote pro Tag: {0}.", "За добу померло: {0}."),
+    ("К городу вышли выжившие: +{0}.", "Survivors reached the town: +{0}.", "Überlebende erreichen die Stadt: +{0}.", "До міста вийшли вцілілі: +{0}."),
+    ("Сход: {0} за, {1} против. Решили — {2}", "Assembly: {0} for, {1} against. Decided — {2}", "Versammlung: {0} dafür, {1} dagegen. Beschlossen — {2}", "Схід: {0} за, {1} проти. Вирішили — {2}"),
+    ("Сход: {0} за, {1} против. Отвергли «{2}», народ ропщет", "Assembly: {0} for, {1} against. Rejected “{2}”, the town grumbles", "Versammlung: {0} dafür, {1} dagegen. „{2}“ abgelehnt, die Leute murren", "Схід: {0} за, {1} проти. Відхилили «{2}», народ ропоче"),
+    ("Народ идёт на площадь: {0}", "People come to the square: {0}", "Die Leute kommen auf den Platz: {0}", "Народ іде на площу: {0}"),
+    ("Срублено дерево: +{0} дерева", "Tree felled: +{0} wood", "Baum gefällt: +{0} Holz", "Зрубано дерево: +{0} деревини"),
+    ("Жила выбита подчистую", "The vein is worked out", "Die Ader ist leer abgebaut", "Жилу вибито дочиста"),
+    ("Разведка принесла еду: +{0}", "The scouts brought food: +{0}", "Die Späher brachten Nahrung: +{0}", "Розвідка принесла їжу: +{0}"),
+    // Итог партии: хост пересылает причину по-русски, поэтому переводится она на экране, а не при смерти города.
+    ("Город вымер.", "The town died out.", "Die Stadt ist ausgestorben.", "Місто вимерло."),
+    ("Вас свергли: недовольство дошло до предела.", "You were overthrown: discontent reached its limit.", "Ihr wurden gestürzt: die Unzufriedenheit ist übergekocht.", "Вас скинули: невдоволення дійшло межі."),
+    ("Надежда угасла: люди ушли в метель.", "Hope went out: the people walked into the snowstorm.", "Die Hoffnung erlosch: Die Menschen gingen in den Schneesturm.", "Надія згасла: люди пішли у заметіль."),
+    // Сетевой статус: его пишет себе сам игрок, поэтому перевод подставляется в момент события.
+    ("Подключено", "Connected", "Verbunden", "Підключено"),
+    ("Соединение разорвано", "Connection dropped", "Verbindung getrennt", "З'єднання розірвано"),
+    ("Соединение потеряно", "Connection lost", "Verbindung verloren", "З'єднання втрачено"),
+    ("Ошибка сокета", "Socket error", "Socket-Fehler", "Помилка сокета"),
+    ("Неверный адрес. Пример: 192.168.1.5", "Wrong address. Example: 192.168.1.5", "Ungültige Adresse. Beispiel: 192.168.1.5", "Невірна адреса. Приклад: 192.168.1.5"),
+    ("Ошибка сети: {0}", "Network error: {0}", "Netzwerkfehler: {0}", "Помилка мережі: {0}"),
+    ("Подключаемся к {0}…", "Connecting to {0}…", "Verbinde mit {0}…", "Підключаємося до {0}…"),
+    ("Не удалось открыть порт {0}: {1}", "Could not open port {0}: {1}", "Port {0} konnte nicht geöffnet werden: {1}", "Не вдалося відкрити порт {0}: {1}"),
+    ("Не удалось подключиться: {0}", "Could not connect: {0}", "Verbindung fehlgeschlagen: {0}", "Не вдалося підключитися: {0}"),
+    ("В игре {0}. Кто-то ещё может подключиться. Ваш адрес: {1}:{2}", "{0} in the game. Someone else can still join. Your address: {1}:{2}", "{0} im Spiel. Weitere können noch beitreten. Eure Adresse: {1}:{2}", "{0} у грі. Хтось ще може підключитися. Ваша адреса: {1}:{2}"),
+    ("Ожидаем друзей… Ваш адрес: {0}:{1}", "Waiting for friends… Your address: {0}:{1}", "Warten auf Freunde… Eure Adresse: {0}:{1}", "Очікуємо на друзів… Ваша адреса: {0}:{1}"),
 ];

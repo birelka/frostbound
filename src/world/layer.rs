@@ -19,9 +19,9 @@ const CELL: f32 = 1.5;
 const NC: usize = 78; // клеток по стороне
 const NV: usize = NC + 1;
 const HALF: f32 = NC as f32 * CELL / 2.0; // 58.5 м от центра до края слоя
-const FRESH: [u8; 3] = [246, 250, 255];
-const PACKED: [u8; 3] = [168, 180, 202];
-const BARE: [u8; 3] = [146, 154, 172];
+const FRESH: [u8; 3] = [244, 249, 255];
+const PACKED: [u8; 3] = [156, 168, 190];
+const BARE: [u8; 3] = [136, 138, 148];
 
 fn sstep(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);

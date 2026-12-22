@@ -39,29 +39,63 @@ pub struct Particle {
     pub spark: bool,
 }
 
+/// Кострище целиком в одном меше: каменное кольцо со снежными шапками, угольная подложка
+/// и уложенные шалашиком дрова — кора, тёмные кольца и светлые торцы спила.
+/// Собран в единичном масштабе (`r = 3.3`), сущность растягивается множителем `scale`.
+pub fn fire_bed_mesh(logs: usize, stones: usize, cyl: &Mesh, ico: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let r = 3.3f32;
+    let stone = c(104, 112, 128);
+    let stone_d = c(74, 82, 98);
+    let snow = c(238, 246, 255);
+    let ash = c(58, 56, 64);
+    let coal = c(32, 30, 36);
+    let bark = c(104, 70, 44);
+    let bark_d = c(74, 48, 30);
+    for i in 0..stones {
+        let a = TAU * i as f32 / stones as f32 + (hash(i as i32, stones as i32) - 0.5) * 0.22;
+        let s = 0.75 + hash(i as i32, 7) * 0.5;
+        let rot = Quat::from_rotation_y(hash(i as i32, 13) * TAU);
+        // камни стоят не по идеальной окружности: часть выдаётся внутрь, часть отъехала наружу
+        let rr = r * (0.93 + hash(i as i32, 23) * 0.16);
+        let p = Vec3::new(a.cos() * rr, 0.1 + hash(i as i32, 31) * 0.06, a.sin() * rr);
+        b.rot(ico, p, Vec3::new(s * 1.1, s * 0.86, s * 1.0), rot, if i % 3 == 0 { stone_d } else { stone });
+        // шапка меньше самого камня и ниже по бокам — иначе читается как тарелка
+        let cap = 0.2 + hash(i as i32, 29) * 0.18;
+        b.rot(ico, p + Vec3::Y * (s * 0.34), Vec3::new(s * 0.82, cap, s * 0.78), rot, snow);
+    }
+    b.sized(cyl, Vec3::new(0.0, 0.16, 0.0), Vec3::new(r * 2.0, 0.34, r * 2.0), ash);
+    b.sized(cyl, Vec3::new(0.0, 0.25, 0.0), Vec3::new(r * 1.7, 0.1, r * 1.7), coal);
+    for i in 0..6 {
+        let a = TAU * i as f32 / 6.0 + 0.4;
+        b.rot(ico, Vec3::new(a.cos() * 1.05, 0.32, a.sin() * 1.05), Vec3::new(0.5, 0.26, 0.46), Quat::from_rotation_y(a), coal);
+    }
+    for i in 0..logs {
+        let a = TAU * i as f32 / logs as f32;
+        let rot = Quat::from_euler(EulerRot::YXZ, -a, 0.0, 0.62);
+        let mid = Vec3::new(a.cos() * r * 0.42, 0.85, a.sin() * r * 0.42);
+        let axis = rot * Vec3::Y;
+        b.rot(cyl, mid, Vec3::new(0.42, 2.5, 0.42), rot, if i % 2 == 0 { bark } else { bark_d });
+        // торцы комля и вершины: свежий спил светлой заболони
+        b.rot(cyl, mid + axis * 1.2, Vec3::new(0.44, 0.05, 0.44), rot, c(214, 180, 130));
+        b.rot(cyl, mid - axis * 1.22, Vec3::new(0.44, 0.05, 0.44), rot, c(178, 146, 106));
+        // кора перетянута тёмными кольцами — иначе бревно выглядит пластиковым цилиндром
+        for q in [-0.44f32, 0.42] {
+            b.rot(cyl, mid + axis * q, Vec3::new(0.45, 0.09, 0.45), rot, c(56, 36, 22));
+        }
+    }
+    b.build()
+}
+
 fn fire_pit(commands: &mut Commands, art: &Art, pos: Vec3, scale: f32, generator: bool, rng: &mut Rng) {
-    let stones = if generator { 16 } else { 9 };
     let r = 3.3 * scale;
     commands
         .spawn((Transform::from_translation(pos), Visibility::default()))
         .with_children(|p| {
-            for i in 0..stones {
-                let a = TAU * i as f32 / stones as f32 + rng.range(-0.1, 0.1);
-                let s = scale * rng.range(0.75, 1.25);
-                p.spawn((
-                    Mesh3d(art.m.rock.clone()),
-                    MeshMaterial3d(art.solid.clone()),
-                    Transform {
-                        translation: Vec3::new(a.cos() * r, 0.1 * scale, a.sin() * r),
-                        rotation: Quat::from_rotation_y(rng.f() * TAU),
-                        scale: Vec3::new(s, s * 0.8, s),
-                    },
-                ));
-            }
             p.spawn((
-                Mesh3d(art.m.cyl.clone()),
+                Mesh3d(art.m.fire_bed[if generator { 0 } else { 1 }].clone()),
                 MeshMaterial3d(art.solid.clone()),
-                Transform::from_xyz(0.0, 0.16 * scale, 0.0).with_scale(Vec3::new(r * 2.0, 0.34 * scale, r * 2.0)),
+                Transform::from_rotation(Quat::from_rotation_y(rng.f() * TAU)).with_scale(Vec3::splat(scale)),
             ));
             p.spawn((
                 Mesh3d(art.m.cyl.clone()),
@@ -69,20 +103,6 @@ fn fire_pit(commands: &mut Commands, art: &Art, pos: Vec3, scale: f32, generator
                 Transform::from_xyz(0.0, 0.36 * scale, 0.0).with_scale(Vec3::new(r * 1.45, 0.16 * scale, r * 1.45)),
                 Core,
             ));
-            let logs = if generator { 8 } else { 5 };
-            for i in 0..logs {
-                let a = TAU * i as f32 / logs as f32;
-                let tilt = 0.62;
-                p.spawn((
-                    Mesh3d(art.m.cyl.clone()),
-                    MeshMaterial3d(art.solid.clone()),
-                    Transform {
-                        translation: Vec3::new(a.cos() * r * 0.42, 0.85 * scale, a.sin() * r * 0.42),
-                        rotation: Quat::from_euler(EulerRot::YXZ, -a, 0.0, tilt),
-                        scale: Vec3::new(0.42 * scale, 2.5 * scale, 0.42 * scale),
-                    },
-                ));
-            }
             let flames = if generator { 8 } else { 4 };
             for i in 0..flames {
                 let a = TAU * i as f32 / flames as f32 + rng.f();

@@ -35,6 +35,8 @@ const F_APR: u8 = 2; // фартук
 const F_SKIRT: u8 = 4; // светлая кайма подола
 const F_BABY: u8 = 8; // несёт младенца на бедре
 const F_HAIR: u8 = 16; // коса ниже пояса
+const F_BEARD: u8 = 32; // борода (у стариков — седая)
+const F_PATCH: u8 = 64; // латка и сумка на бедре: признак работяги
 
 /// Классы возраста: младенец, малыш, ребёнок, подросток, взрослый, старик.
 const BANDS: [u32; 6] = [40, 78, 215, 330, 915, 1000];
@@ -96,19 +98,19 @@ const SPEC: [Spec; 23] = [
     sp(3, 6, 0, 0, 1, 0, 0, 1, 0), // подростки
     sp(3, 8, 4, 2, 0, 4, 1, 3, F_HAIR | F_SKIRT),
     sp(3, 8, 1, 1, 2, 2, 2, 0, F_TRIM),
-    sp(4, 0, 0, 0, 1, 0, 0, 0, F_TRIM), // взрослые — разные ремёсла
-    sp(4, 5, 3, 1, 2, 1, 1, 1, 0),
-    sp(4, 6, 1, 1, 0, 2, 2, 2, 0),
+    sp(4, 0, 0, 0, 1, 0, 0, 0, F_TRIM | F_BEARD | F_PATCH), // взрослые — разные ремёсла
+    sp(4, 5, 3, 1, 2, 1, 1, 1, F_BEARD | F_PATCH),
+    sp(4, 6, 1, 1, 0, 2, 2, 2, F_PATCH),
     sp(4, 7, 5, 2, 1, 4, 0, 3, F_APR | F_SKIRT | F_HAIR),
-    sp(4, 1, 0, 0, 2, 6, 1, 4, 0),
-    sp(4, 4, 2, 1, 1, 5, 2, 0, F_TRIM | F_APR),
-    sp(4, 2, 1, 0, 0, 3, 0, 1, F_TRIM),
+    sp(4, 1, 0, 0, 2, 6, 1, 4, F_BEARD),
+    sp(4, 4, 2, 1, 1, 5, 2, 0, F_TRIM | F_APR | F_PATCH),
+    sp(4, 2, 1, 0, 0, 3, 0, 1, F_TRIM | F_BEARD),
     sp(4, 9, 4, 2, 1, 4, 1, 5, F_APR | F_SKIRT | F_HAIR | F_BABY),
-    sp(4, 8, 0, 0, 2, 7, 2, 2, F_TRIM | F_BABY),
-    sp(5, 2, 2, 0, 0, 7, 0, 3, F_TRIM), // старики
+    sp(4, 8, 0, 0, 2, 7, 2, 2, F_TRIM | F_BABY | F_PATCH),
+    sp(5, 2, 2, 0, 0, 7, 0, 3, F_TRIM | F_BEARD), // старики
     sp(5, 5, 4, 2, 1, 7, 1, 0, F_SKIRT | F_HAIR),
-    sp(5, 6, 0, 0, 2, 7, 2, 2, F_TRIM),
-    sp(4, 2, 5, 1, 0, 7, 0, 0, 0), // больной взрослый
+    sp(5, 6, 0, 0, 2, 7, 2, 2, F_TRIM | F_BEARD),
+    sp(4, 2, 5, 1, 0, 7, 0, 0, F_BEARD), // больной взрослый
     sp(2, 2, 5, 0, 0, 7, 0, 0, 0),  // больной ребёнок
 ];
 
@@ -417,18 +419,21 @@ fn figure(sp: &Spec, sick: bool, bm: &Mesh, sph: &Mesh, cap: &Mesh, cyl: &Mesh) 
         0 => {
             b.sized(cyl, p3(0.0, 0.6, 0.0), s3(0.82, 0.52, 0.66), coat);
             b.sized(cyl, p3(0.0, 0.38, 0.0), s3(0.86, 0.07, 0.7), trim);
+            b.sized(cyl, p3(0.0, 0.5, 0.0), s3(0.83, 0.06, 0.67), dark);
         }
         1 => {
             b.sized(cyl, p3(0.0, 0.8, 0.0), s3(0.8, 0.34, 0.64), coat);
             if sp.fl & F_TRIM != 0 {
                 b.sized(cyl, p3(0.0, 0.66, 0.0), s3(0.84, 0.07, 0.68), trim);
             }
+            b.sized(cyl, p3(0.0, 0.655, 0.0), s3(0.81, 0.05, 0.65), dark);
         }
         _ => {
             b.sized(cyl, p3(0.0, 0.62, 0.0), s3(0.9, 0.56, 0.8), coat);
             if sp.fl & F_SKIRT != 0 {
                 b.sized(cyl, p3(0.0, 0.36, 0.0), s3(1.02, 0.1, 0.9), light);
             }
+            b.sized(cyl, p3(0.0, 0.46, 0.0), s3(0.92, 0.06, 0.82), dark);
         }
     }
     b.sized(bm, p3(0.0, 1.0, 0.0), s3(0.62, 0.07, 0.48), belt);
@@ -436,6 +441,24 @@ fn figure(sp: &Spec, sick: bool, bm: &Mesh, sph: &Mesh, cap: &Mesh, cyl: &Mesh) 
     b.sized(bm, p3(0.0, 1.18, 0.23), s3(0.025, 0.4, 0.02), dark);
     if sp.fl & F_APR != 0 {
         b.sized(bm, p3(0.0, 0.8, 0.31), s3(0.46, 0.48, 0.06), rgb(LINEN));
+        b.sized(bm, p3(0.0, 0.57, 0.315), s3(0.47, 0.05, 0.05), dark);
+    }
+    // кокетка на тон темнее отделяет руки от туловища: без неё силуэт — один ком
+    b.sized(bm, p3(0.0, 1.29, 0.0), s3(0.72, 0.055, 0.49), dark);
+    if sp.cut != 2 {
+        // застёжка — единственная читаемая с дистанции вертикаль на одежде
+        b.sized(bm, p3(0.0, 0.86, 0.288), s3(0.07, 0.5, 0.05), dark);
+        b.sized(sph, p3(0.0, 1.02, 0.312), s3(0.042, 0.042, 0.042), rgb(BRASS));
+        b.sized(sph, p3(0.0, 0.84, 0.316), s3(0.042, 0.042, 0.042), trim);
+    } else {
+        b.sized(bm, p3(0.0, 1.3, 0.2), s3(0.42, 0.06, 0.06), scf);
+    }
+    if sp.fl & F_PATCH != 0 {
+        // ремень через плечо и подсумок у бедра: работяга узнаваем и со спины
+        strut(&mut b, bm, p3(-0.26, 1.33, 0.08), p3(0.26, 0.99, -0.08), 0.045, belt);
+        b.sized(bm, p3(-0.34, 0.9, 0.02), s3(0.17, 0.21, 0.15), belt);
+        b.sized(bm, p3(-0.34, 1.0, 0.02), s3(0.18, 0.04, 0.16), dark);
+        b.sized(bm, p3(0.3, 0.74, 0.22), s3(0.15, 0.17, 0.04), light);
     }
     // руки: правая согнута под ношу
     for sx in [-1.0f32, 1.0] {
@@ -444,10 +467,11 @@ fn figure(sp: &Spec, sick: bool, bm: &Mesh, sph: &Mesh, cap: &Mesh, cyl: &Mesh) 
         let sh = p3(sx * 0.35, 1.18, 0.0);
         let mid = sh + vm(q * Vec3::new(0.0, -0.28, 0.0));
         b.rot(bm, mid, s3(0.16, 0.56, 0.18), q, light);
-        if sp.fl & F_TRIM != 0 {
-            b.rot(cyl, sh + vm(q * Vec3::new(0.0, -0.46, 0.0)), s3(0.2, 0.09, 0.2), q, trim);
-        }
-        b.sized(sph, sh + vm(q * Vec3::new(0.0, -0.56, 0.0)), s3(0.18, 0.18, 0.18), dark);
+        // плечевой шов и манжета: рука должна читаться отдельно от станa
+        b.rot(bm, sh + vm(q * Vec3::new(0.0, -0.05, 0.0)), s3(0.17, 0.05, 0.19), q, dark);
+        let cuff = if sp.fl & F_TRIM != 0 { trim } else { coat.mix(&Color::BLACK, 0.28) };
+        b.rot(cyl, sh + vm(q * Vec3::new(0.0, -0.46, 0.0)), s3(0.2, 0.09, 0.2), q, cuff);
+        b.sized(sph, sh + vm(q * Vec3::new(0.0, -0.56, 0.0)), s3(0.18, 0.18, 0.18), c(78, 62, 52));
     }
     // инструмент — узнаваемые силуэты
     match sp.tool {
@@ -501,6 +525,17 @@ fn figure(sp: &Spec, sick: bool, bm: &Mesh, sph: &Mesh, cap: &Mesh, cyl: &Mesh) 
     if sp.fl & F_HAIR != 0 {
         b.sized(cyl, p3(0.0, hy - 0.34, -0.2), s3(0.42, 0.62, 0.3), hair);
     }
+    if sp.fl & F_BEARD != 0 {
+        // у стариков борода седая, у взрослых — в тон волосам
+        let br = if a == 5 { hair.mix(&Color::WHITE, 0.62) } else { hair.mix(&Color::BLACK, 0.1) };
+        b.sized(cap, p3(0.0, hy - hr * 0.62, hr * 0.62), s3(hd * 0.58, hd * 0.62, hd * 0.46), br);
+        b.sized(bm, p3(0.0, hy - hr * 0.16, hr * 0.9), s3(hd * 0.52, hd * 0.14, hd * 0.18), br);
+    }
+    for sx in [-1.0f32, 1.0] {
+        b.sized(bm, p3(sx * 0.078, hy + hr * 0.36, hr * 0.9), s3(0.075, 0.026, 0.06), hair);
+    }
+    // полоса тени по краю шапки: без неё лицо и головной убор читаются одним пятном
+    b.sized(cyl, p3(0.0, hy + hr * 0.52, hr * 0.06), s3(hd * 1.02, hd * 0.12, hd * 0.98), skin0.mix(&Color::BLACK, 0.34));
     match sp.hat {
         0 => {
             // ушанка: тулья, меховой верх, наушники, назатыник
@@ -537,6 +572,11 @@ fn figure(sp: &Spec, sick: bool, bm: &Mesh, sph: &Mesh, cap: &Mesh, cyl: &Mesh) 
             b.sized(sph, p3(0.0, hy + hr * 0.3, -hr * 0.1), s3(hd * 1.14, hd * 1.02, hd * 1.1), hair);
         }
     }
+    if sp.hat != 1 {
+        // капюшон спущен на спину: вид сзади перестаёт быть плоским
+        b.sized(sph, p3(0.0, 1.16, -0.26), s3(0.5, 0.44, 0.3), coat.mix(&Color::BLACK, 0.22));
+        b.sized(bm, p3(0.0, 1.34, -0.2), s3(0.36, 0.08, 0.24), dark);
+    }
     match sp.pack {
         1 => {
             strut(&mut b, bm, p3(-0.3, 1.4, 0.12), p3(0.3, 1.0, -0.12), 0.05, belt);
@@ -563,9 +603,14 @@ fn figure(sp: &Spec, sick: bool, bm: &Mesh, sph: &Mesh, cap: &Mesh, cyl: &Mesh) 
 /// Ноги одной формы, но разной обуви.
 fn leg_variant(bm: &Mesh, tone: [u8; 3], cuff: [u8; 3]) -> Mesh {
     let mut b = MeshBuf::new();
-    b.sized(bm, Vec3::new(0.0, -0.36, 0.0), Vec3::new(0.18, 0.72, 0.2), c(52, 48, 56));
+    let hide = c(52, 48, 56);
+    b.sized(bm, Vec3::new(0.0, -0.36, 0.0), Vec3::new(0.18, 0.72, 0.2), hide);
+    // складка на колене светлее: нога перестаёт быть палкой
+    b.sized(bm, Vec3::new(0.0, -0.34, 0.101), Vec3::new(0.15, 0.1, 0.02), hide.mix(&Color::WHITE, 0.18));
     b.sized(bm, Vec3::new(0.0, -0.62, 0.03), Vec3::new(0.21, 0.2, 0.3), rgb(tone));
     b.sized(bm, Vec3::new(0.0, -0.5, 0.0), Vec3::new(0.24, 0.07, 0.28), rgb(cuff));
+    // подошва шире голенища и в тон снежной тени: валенок не должен висеть над землёй
+    b.sized(bm, Vec3::new(0.0, -0.702, 0.05), Vec3::new(0.24, 0.036, 0.34), c(26, 24, 28));
     b.build()
 }
 
@@ -573,6 +618,7 @@ pub fn leg_mesh(bm: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
     b.sized(bm, Vec3::new(0.0, -0.36, 0.0), Vec3::new(0.18, 0.72, 0.2), c(52, 48, 56));
     b.sized(bm, Vec3::new(0.0, -0.68, 0.05), Vec3::new(0.21, 0.16, 0.3), rgb(BOOT[0]));
+    b.sized(bm, Vec3::new(0.0, -0.702, 0.05), Vec3::new(0.24, 0.036, 0.34), c(26, 24, 28));
     b.build()
 }
 
@@ -1164,10 +1210,10 @@ pub fn assemblies(
         if asm.yes > asm.no {
             g.hope = (g.hope + 5.0).clamp(0.0, 100.0);
             g.disc = (g.disc - 3.0).clamp(0.0, 100.0);
-            g.note(format!("Сход: {} за, {} против. Решили — {}", asm.yes, asm.no, topic));
+            g.note("Сход: {0} за, {1} против. Решили — {2}", &[asm.yes.to_string(), asm.no.to_string(), topic.to_string()]);
         } else {
             g.disc = (g.disc + 4.0).clamp(0.0, 100.0);
-            g.note(format!("Сход: {} за, {} против. Отвергли «{}», народ ропщет", asm.yes, asm.no, topic));
+            g.note("Сход: {0} за, {1} против. Отвергли «{2}», народ ропщет", &[asm.yes.to_string(), asm.no.to_string(), topic.to_string()]);
         }
         asm.until = 0.0;
         asm.voting = false;
@@ -1191,5 +1237,5 @@ pub fn assemblies(
     asm.yes = 0;
     asm.no = 0;
     asm.until = t + 34.0;
-    s.game.note(format!("Народ идёт на площадь: {}", TOPICS[topic as usize]));
+    s.game.note("Народ идёт на площадь: {0}", &[TOPICS[topic as usize].to_string()]);
 }

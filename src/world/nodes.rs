@@ -82,7 +82,7 @@ pub fn fell(commands: &mut Commands, blocks: &mut Blockers, nodes: &mut Nodes, i
     commands.entity(t.ent).despawn();
     blocks.remove_near(t.pos, t.s + 0.8);
     commands.spawn((
-        Mesh3d(art.m.cyl.clone()),
+        Mesh3d(art.m.stump.clone()),
         MeshMaterial3d(art.solid.clone()),
         Transform {
             translation: Vec3::new(t.pos.x, terrain_h(t.pos.x, t.pos.y) + t.s * 0.2, t.pos.y),

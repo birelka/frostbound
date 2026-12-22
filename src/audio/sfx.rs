@@ -40,11 +40,12 @@ pub fn ui_hover() -> Sound {
     s.tone(&Tone {
         at: 0.0,
         dur: 0.045,
-        freq: hz(31.0),
+        freq: hz(7.0),
         amp: 0.10,
         attack: 0.002,
         release: 0.035,
         decay: 30.0,
+        lp: 2200.0,
         ..default()
     });
     s.master(0.28);
@@ -571,29 +572,16 @@ pub fn wind_loop() -> Sound {
     s.noise(&Noise {
         at: 0.0,
         dur: 9.0,
-        amp: 0.16,
+        amp: 0.18,
         kind: BAND,
-        f0: 1500.0,
-        q: 3.0,
+        f0: 1300.0,
+        q: 2.4,
         attack: 0.01,
         release: 0.01,
         am_rate: 0.07,
         am_depth: 0.7,
         pan: 0.3,
         seed: 22,
-        ..default()
-    });
-    // далёкий свист в проводах
-    s.tone(&Tone {
-        at: 0.0,
-        dur: 9.0,
-        freq: hz(26.0),
-        amp: 0.035,
-        attack: 1.0,
-        release: 1.0,
-        vib_rate: 0.19,
-        vib_cents: 180.0,
-        pan: -0.35,
         ..default()
     });
     s.loop_xfade(1.4);
@@ -750,7 +738,7 @@ pub fn day_bell() -> Sound {
     s
 }
 
-/// Предупреждение о стуже: ледяной скрип и дрожащий верх.
+/// Предупреждение о стуже: ледяной скрип и низкий дрожащий подголосок.
 pub fn cold_warn() -> Sound {
     let mut s = Sound::new(1.5);
     s.noise(&Noise {
@@ -758,9 +746,9 @@ pub fn cold_warn() -> Sound {
         dur: 0.9,
         amp: 0.24,
         kind: BAND,
-        f0: 1700.0,
-        f1: 900.0,
-        q: 11.0,
+        f0: 1400.0,
+        f1: 700.0,
+        q: 6.0,
         attack: 0.02,
         release: 0.5,
         am_rate: 34.0,
@@ -768,7 +756,7 @@ pub fn cold_warn() -> Sound {
         seed: 42,
         ..default()
     });
-    for (i, f) in [hz(36.0), hz(43.0)].iter().enumerate() {
+    for (i, f) in [hz(12.0), hz(19.0)].iter().enumerate() {
         s.tone(&Tone {
             at: 0.05 + i as f32 * 0.18,
             dur: 0.9,

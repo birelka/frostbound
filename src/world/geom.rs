@@ -305,17 +305,45 @@ pub fn prism_mesh(w: f32, d: f32, h: f32) -> Mesh {
 /// Снежная шапка на двух скатах крыши.
 pub fn roof_snow(buf: &mut MeshBuf, box_m: &Mesh, w: f32, d: f32, h: f32, y: f32, x: f32, z: f32, col: Color) {
     let ang = ops::atan2(h, d / 2.0);
-    let len = ops::hypot(h, d / 2.0) * 1.04;
-    for side in [-1.0f32, 1.0] {
+    let (ca, sa) = (ang.cos(), ang.sin());
+    let slope = ops::hypot(h, d / 2.0);
+    let shade = col.mix(&c(142, 168, 212), 0.42);
+    let grip = hash(x as i32 * 7 + z as i32 * 11, w as i32 * 3 + d as i32);
+    for (k, side) in [-1.0f32, 1.0].iter().enumerate() {
+        let lee = k == 1;
+        let th = (if lee { 0.26 } else { 0.12 }) * (0.82 + hash(k as i32, grip as i32 * 997) * 0.36);
+        let t = if lee { 0.52 } else { 0.46 };
+        let reach = if lee { 1.14 } else { 0.94 };
         let rot = Quat::from_rotation_x(ang * side);
+        // центр пласта поднят вдоль нормали ската (0, cos, side*sin) на половину толщины
+        let lift = th * 0.5 + 0.015;
+        let cy = y + h * t + lift * ca;
+        let cz = side * (d / 2.0) * (1.0 - t) + lift * side * sa;
+        buf.rot(box_m, Vec3::new(x, cy, cz), Vec3::new(w * 1.03, th, slope * reach), rot, col);
+        // карниз: торец пласта свисает со стены тёмной полосой — без него край сливается со стеной
+        let lp = t - reach / 2.0;
         buf.rot(
             box_m,
-            Vec3::new(x, y + h / 2.0 + 0.05, z + side * d / 4.0),
-            Vec3::new(w * 1.06, 0.16, len),
+            Vec3::new(x, y + h * lp - 0.02, side * (d / 2.0) * (1.0 - lp)),
+            Vec3::new(w * 1.05, th * 0.8, 0.15),
             rot,
-            col,
+            shade,
         );
     }
+    // мягкий гребень конька: два ската сходятся не встык, а под тонкой снежной подушкой
+    buf.sized(box_m, Vec3::new(x, y + h + 0.02, z), Vec3::new(w * 1.02, 0.08, 0.22 + grip * 0.14), col);
+}
+
+/// Снег на горизонтальной полке: светлая плита и холодная тень под её краем.
+pub fn shelf_snow(buf: &mut MeshBuf, box_m: &Mesh, pos: Vec3, size: Vec3, col: Color) {
+    buf.sized(box_m, pos, size, col);
+    let shade = col.mix(&c(142, 168, 212), 0.5);
+    buf.sized(
+        box_m,
+        pos + Vec3::new(0.0, -size.y * 0.5 - 0.012, 0.0),
+        Vec3::new(size.x * 1.03, 0.035, size.z * 1.03),
+        shade,
+    );
 }
 
 /// Пространственная решётка для рассадки леса без наложений.

@@ -40,11 +40,15 @@ pub const FOREST_R: f32 = 235.0;
 pub enum Kind {
     B(usize),
     Chapel,
+    Store,
+    Barn,
 }
 pub fn kind_name(k: Kind) -> &'static str {
     let name = match k {
         Kind::B(b) => frostbound::sim::BLD[b],
         Kind::Chapel => "Часовня",
+        Kind::Store => "Склад",
+        Kind::Barn => "Амбар",
     };
     frostbound::i18n::tr(name)
 }
@@ -52,6 +56,8 @@ pub fn kind_cost(g: &frostbound::sim::Game, k: Kind) -> (f64, f64) {
     match k {
         Kind::B(b) => g.build_cost(b),
         Kind::Chapel => g.chapel_cost(),
+        Kind::Store => g.store_cost(),
+        Kind::Barn => g.barn_cost(),
     }
 }
 pub fn kind_rgb(k: Kind) -> [u8; 3] {
@@ -63,6 +69,8 @@ pub fn kind_rgb(k: Kind) -> [u8; 3] {
         Kind::B(4) => [90, 115, 165],
         Kind::B(_) => [230, 235, 240],
         Kind::Chapel => [240, 215, 130],
+        Kind::Store => [128, 150, 176],
+        Kind::Barn => [198, 108, 78],
     }
 }
 
@@ -90,12 +98,16 @@ pub fn kind_code(k: Kind) -> usize {
     match k {
         Kind::B(b) => b,
         Kind::Chapel => 6,
+        Kind::Store => 7,
+        Kind::Barn => 8,
     }
 }
 pub fn kind_from_code(c: usize) -> Option<Kind> {
     match c {
         0..=5 => Some(Kind::B(c)),
         6 => Some(Kind::Chapel),
+        7 => Some(Kind::Store),
+        8 => Some(Kind::Barn),
         _ => None,
     }
 }
@@ -104,12 +116,14 @@ pub fn try_place(g: &mut frostbound::sim::Game, plots: &mut Plots, kind: Kind, i
     if i >= N_PLOTS || plots.slots[i].is_some() || !ring_unlocked(g, plot_ring(i)) {
         return false;
     }
-    let before = (g.count, g.chapel);
+    let before = (g.count, g.chapel, g.stores, g.barns);
     match kind {
         Kind::B(b) => g.apply(frostbound::sim::Cmd::Build(b)),
         Kind::Chapel => g.apply(frostbound::sim::Cmd::Chapel),
+        Kind::Store => g.apply(frostbound::sim::Cmd::Store),
+        Kind::Barn => g.apply(frostbound::sim::Cmd::Barn),
     }
-    if (g.count, g.chapel) != before {
+    if (g.count, g.chapel, g.stores, g.barns) != before {
         plots.slots[i] = Some(kind);
         true
     } else {
@@ -127,7 +141,7 @@ impl Plots {
     pub fn new() -> Self {
         Plots { slots: vec![None; N_PLOTS], shown: vec![None; N_PLOTS], ents: vec![None; N_PLOTS] }
     }
-    /// Раскладка участков одной строкой: '.' — пусто, 0..5 — здание, 6 — часовня.
+    /// Раскладка участков одной строкой: '.' — пусто, 0..5 — здание, 6 — часовня, 7 — склад, 8 — амбар.
     pub fn encode(&self) -> String {
         self.slots.iter().map(|s| s.map(|k| char::from(b'0' + kind_code(k) as u8)).unwrap_or('.')).collect()
     }
@@ -261,6 +275,9 @@ pub struct Meshes {
     pub rock: Handle<Mesh>,
     pub frost: Handle<Mesh>,
     pub leg: Handle<Mesh>,
+    /// Кострище одним мешем: [генератор, малый костёр].
+    pub fire_bed: [Handle<Mesh>; 2],
+    pub stump: Handle<Mesh>,
     pub building: Vec<Handle<Mesh>>,
     pub interior: Vec<Handle<Mesh>>,
     pub gear: Vec<Handle<Mesh>>,
@@ -342,16 +359,19 @@ pub fn setup(
         building_raw.push(building_mesh(Kind::B(b), &box_raw, &cone_raw, &cyl_raw, &ico_raw));
     }
     building_raw.push(building_mesh(Kind::Chapel, &box_raw, &cone_raw, &cyl_raw, &ico_raw));
-    let interior_raw: Vec<Mesh> = (0..7)
-        .map(|k| {
-            let kind = if k == 6 { Kind::Chapel } else { Kind::B(k) };
-            interior::interior_mesh(kind, &box_raw, &cyl_raw, &ico_raw)
-        })
+    building_raw.push(building_mesh(Kind::Store, &box_raw, &cone_raw, &cyl_raw, &ico_raw));
+    building_raw.push(building_mesh(Kind::Barn, &box_raw, &cone_raw, &cyl_raw, &ico_raw));
+    let interior_raw: Vec<Mesh> = (0..9)
+        .map(|k| kind_from_code(k).map_or(Kind::B(0), |kind| kind))
+        .map(|kind| interior::interior_mesh(kind, &box_raw, &cyl_raw, &ico_raw))
         .collect();
     let shovel_raw = layer::shovel_mesh(&box_raw);
     let gear_raw: Vec<Mesh> = (2..=10).map(|lv| town::gear_mesh(lv, &box_raw, &cyl_raw)).collect();
     let tent_raw = tent_mesh(&box_raw, &cone_raw);
     let person_raw = folk::person_mesh_list(&box_raw, &sphere_raw, &frost_raw, &cyl_raw);
+    let fire_big_raw = fire::fire_bed_mesh(8, 16, &cyl_raw, &ico_raw);
+    let fire_small_raw = fire::fire_bed_mesh(5, 9, &cyl_raw, &ico_raw);
+    let stump_raw = nature::stump_mesh(&cyl_raw, &disc_raw, &box_raw, &ico_raw);
 
     let box_m = meshes.add(box_raw);
     let cyl = meshes.add(cyl_raw);
@@ -363,6 +383,8 @@ pub fn setup(
     let rock = meshes.add(ico_mesh(1));
     let frost = meshes.add(frost_raw);
     let leg = meshes.add(leg_raw);
+    let fire_bed = [meshes.add(fire_big_raw), meshes.add(fire_small_raw)];
+    let stump = meshes.add(stump_raw);
     let building: Vec<Handle<Mesh>> = building_raw.into_iter().map(|m| meshes.add(m)).collect();
     let tent = meshes.add(tent_raw);
     let interior: Vec<Handle<Mesh>> = interior_raw.into_iter().map(|m| meshes.add(m)).collect();
@@ -372,15 +394,15 @@ pub fn setup(
 
     let solid = materials.add(StandardMaterial {
         base_color: Color::WHITE,
-        perceptual_roughness: 0.82,
+        perceptual_roughness: 0.88,
         metallic: 0.0,
-        reflectance: 0.4,
+        reflectance: 0.26,
         ..default()
     });
     let snow_drift = materials.add(StandardMaterial {
-        base_color: c(234, 242, 253),
-        perceptual_roughness: 0.68,
-        reflectance: 0.5,
+        base_color: c(232, 241, 252),
+        perceptual_roughness: 0.8,
+        reflectance: 0.3,
         ..default()
     });
     let soft_tex = images.add(soft_texture());
@@ -510,6 +532,8 @@ pub fn setup(
             rock,
             frost,
             leg,
+            fire_bed,
+            stump,
             building,
             interior,
             gear,

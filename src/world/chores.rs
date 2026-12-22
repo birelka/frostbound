@@ -79,7 +79,7 @@ pub fn jobs(
                 if job.prog >= 3.2 {
                     let got = nodes::fell(&mut commands, &mut blocks, &mut nodes, id, &art);
                     s.game.res[1] += got;
-                    s.game.log.push(format!("Срублено дерево: +{} дерева", got.round()));
+                    s.game.note("Срублено дерево: +{0} дерева", &[got.round().to_string()]);
                     commands.entity(e).remove::<Job>();
                 }
             }
@@ -89,7 +89,7 @@ pub fn jobs(
                     let empty = nodes::dig(&mut commands, &mut blocks, &mut nodes, id, 3.0);
                     s.game.res[3] += 3.0;
                     if empty {
-                        s.game.log.push("Жила выбита подчистую".to_string());
+                        s.game.note("Жила выбита подчистую", &[]);
                         commands.entity(e).remove::<Job>();
                     }
                 }
@@ -99,7 +99,7 @@ pub fn jobs(
                     let got = 4.0 + rng.range(0.0, 7.0) as f64;
                     s.game.res[2] += got;
                     s.game.hope = (s.game.hope + 0.7).min(100.0);
-                    s.game.log.push(format!("Разведка принесла еду: +{}", got.round()));
+                    s.game.note("Разведка принесла еду: +{0}", &[got.round().to_string()]);
                     commands.entity(e).remove::<Job>();
                 }
             }

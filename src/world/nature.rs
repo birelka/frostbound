@@ -9,10 +9,10 @@ use frostbound::sim;
 use std::f32::consts::{PI, TAU};
 
 pub const GROUND_SIZE: f32 = 640.0;
-const SNOW_HI: [u8; 3] = [238, 245, 255];
-const SNOW_LO: [u8; 3] = [163, 186, 216];
-const PACKED: [u8; 3] = [150, 158, 176];
-const ROCK: [u8; 3] = [92, 100, 118];
+const SNOW_HI: [u8; 3] = [236, 243, 253];
+const SNOW_LO: [u8; 3] = [150, 176, 210];
+const PACKED: [u8; 3] = [142, 152, 170];
+const ROCK: [u8; 3] = [86, 94, 112];
 
 fn sstep(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
@@ -123,9 +123,10 @@ pub fn ground_mesh() -> Mesh {
 }
 
 // ---------- деревья ----------
-const NEEDLE: [[u8; 3]; 4] = [[26, 62, 50], [33, 74, 56], [22, 54, 46], [40, 84, 60]];
-const TRUNK: [u8; 3] = [66, 50, 38];
-const TREE_SNOW: [u8; 3] = [240, 247, 255];
+// Хвоя зимой выцветает в сизый: без серо-зелёной базы лес выглядит летним пластилином.
+const NEEDLE: [[u8; 3]; 4] = [[22, 46, 42], [28, 56, 50], [18, 40, 38], [34, 62, 52]];
+const TRUNK: [u8; 3] = [56, 44, 38];
+const TREE_SNOW: [u8; 3] = [238, 245, 254];
 
 /// Ель: ярусы конусов, на каждом — снежная шапка.
 pub fn spruce_mesh(variant: usize, cone: &Mesh, cyl: &Mesh) -> Mesh {
@@ -141,14 +142,63 @@ pub fn spruce_mesh(variant: usize, cone: &Mesh, cyl: &Mesh) -> Mesh {
     };
     let top = tiers.last().map(|t| t.2 + t.1).unwrap_or(8.0);
     b.add(cyl, Transform::from_xyz(0.0, top * 0.28, 0.0).with_scale(Vec3::new(0.46, top * 0.56, 0.46)), trunk);
-    for &(r, h, y) in tiers {
+    // снег наметает с подветренной стороны: у чётных вариантов шапки съезжают в одну сторону, у нечётных — в другую
+    let lean = if variant % 2 == 0 { 1.0 } else { -1.0 };
+    let snow_d = snow.mix(&c(150, 178, 214), 0.35);
+    for (k, &(r, h, y)) in tiers.iter().enumerate() {
         b.add(cone, Transform::from_xyz(0.0, y, 0.0).with_scale(Vec3::new(r * 2.0, h, r * 2.0)), needle);
+        let last = k + 1 == tiers.len();
+        // нижние лапы горизонтальнее верхних, поэтому держат пласт толще
+        let hold = (1.0 - k as f32 * 0.16) * (0.78 + hash(k as i32, variant as i32 * 13 + 5) * 0.44);
+        let sr = r * 0.67 * (0.86 + hold * 0.3);
+        let off = lean * r * 0.18 * hold;
         b.add(
             cone,
-            Transform::from_xyz(0.0, y + h * 0.66, 0.0).with_scale(Vec3::new(r * 1.34, h * 0.36, r * 1.34)),
+            Transform::from_xyz(off, y + h * (0.58 + 0.1 * hold), 0.0)
+                .with_scale(Vec3::new(sr * 2.0, h * 0.4 * hold, sr * 2.0)),
             snow,
         );
+        if !last {
+            // холодный ободок по нижнему краю пласта: без него шапка читается как белое пятно
+            b.add(
+                cone,
+                Transform::from_xyz(off * 1.12, y + h * 0.55, 0.0)
+                    .with_scale(Vec3::new(sr * 2.18, h * 0.07, sr * 2.18)),
+                snow_d,
+            );
+        }
     }
+    b.build()
+}
+
+/// Пнёк целиком в одном меше: кора рёбрами, спил заболони с годичными кольцами,
+/// шапка снега на грани и наметённый у основания валик.
+pub fn stump_mesh(cyl: &Mesh, disc: &Mesh, box_m: &Mesh, ico: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let bark = c(TRUNK[0] + 10, TRUNK[1] + 8, TRUNK[2] + 6);
+    let ridge = c(TRUNK[0] - 14, TRUNK[1] - 12, TRUNK[2] - 10);
+    let sap = c(198, 160, 112);
+    let ring = c(146, 112, 74);
+    let snow = c(TREE_SNOW[0], TREE_SNOW[1], TREE_SNOW[2]);
+    b.sized(cyl, Vec3::ZERO, Vec3::ONE, bark);
+    for i in 0..7 {
+        let a = TAU * i as f32 / 7.0 + 0.31;
+        b.rot(
+            box_m,
+            Vec3::new(a.cos() * 0.5, 0.0, a.sin() * 0.5),
+            Vec3::new(0.09, 1.0, 0.15),
+            Quat::from_rotation_y(-a),
+            if i % 2 == 0 { ridge } else { sap.mix(&bark, 0.62) },
+        );
+    }
+    // плоский спил поверх торца цилиндра: слои идут друг над другом, чтобы не сливались в z-buffer
+    b.sized(disc, Vec3::new(0.0, 0.51, 0.0), Vec3::new(0.96, 1.0, 0.96), sap);
+    b.sized(disc, Vec3::new(0.0, 0.522, 0.0), Vec3::new(0.64, 1.0, 0.64), ring);
+    b.sized(disc, Vec3::new(0.0, 0.534, 0.0), Vec3::new(0.32, 1.0, 0.32), sap);
+    // снежная заплатка держится не по центру, а с одной стороны грани
+    b.rot(ico, Vec3::new(-0.15, 0.55, 0.07), Vec3::new(0.72, 0.3, 0.66), Quat::from_rotation_y(0.7), snow);
+    // валик наста у комля
+    b.rot(ico, Vec3::new(0.06, -0.42, -0.04), Vec3::new(1.5, 0.5, 1.42), Quat::from_rotation_y(1.1), snow);
     b.build()
 }
 
@@ -194,8 +244,8 @@ pub fn sky_mesh() -> Mesh {
     let m = Sphere::new(900.0).mesh().kind(SphereKind::Uv { sectors: 32, stacks: 20 }).build();
     let mut b = MeshBuf::new();
     b.add(&m, Transform::IDENTITY, Color::WHITE);
-    let zenith = c(46, 92, 158);
-    let horizon = c(198, 216, 236);
+    let zenith = c(36, 70, 130);
+    let horizon = c(206, 220, 238);
     for i in 0..b.pos.len() {
         let t = (b.pos[i][1] / 900.0).clamp(-1.0, 1.0);
         let k = sstep((t + 0.12) / 0.72);
@@ -492,33 +542,39 @@ pub fn sky_light(
         *tr = Transform::from_translation(sun_dir * 120.0).looking_at(Vec3::ZERO, Vec3::Y);
     }
     if let Ok(mut l) = light.single_mut() {
-        let warm = c(255, 176, 110);
-        let noon = c(214, 228, 255);
-        let moon = c(112, 142, 220);
-        l.color = if day > 0.02 { noon.mix(&warm, (dusk * 1.15).min(1.0)) } else { moon };
-        l.illuminance = 130.0 + day * 1900.0 * (1.0 - ramp * 0.5);
+        let warm = c(255, 152, 86);
+        let noon = c(216, 230, 252);
+        let moon = c(96, 128, 206);
+        l.color = if day > 0.02 { noon.mix(&warm, (dusk * 1.25).min(1.0)) } else { moon };
+        // сумерки дают свет сами по себе: солнце у горизонта не освещает верхние грани,
+        // и без этой добавки рассвет и закат выглядят как глубокая ночь
+        l.illuminance = 130.0 + (day + dusk * 0.7).min(1.0) * 2100.0 * (1.0 - ramp * 0.5);
     }
-    let night_amb = c(58, 82, 138);
-    let day_amb = c(150, 176, 220);
+    let night_amb = c(52, 74, 124);
+    let day_amb = c(158, 182, 222);
     if let Ok(mut a) = amb.single_mut() {
-        a.color = night_amb.mix(&day_amb, day).mix(&c(206, 220, 236), ramp * 0.6);
-        a.brightness = 15.0 + day * 19.0 + ramp * 12.0;
+        a.color = night_amb.mix(&day_amb, day).mix(&c(150, 168, 196), ramp * 0.7);
+        a.brightness = 13.0 + day * 24.0 + dusk * 15.0 + ramp * 7.0;
     }
 
-    let horizon_day = c(196, 214, 234);
-    let horizon_night = c(14, 21, 42);
-    let storm_col = c(206, 219, 234);
-    let dusk_col = c(238, 168, 138);
-    let fog_col = horizon_night.mix(&horizon_day, day).mix(&dusk_col, (dusk * 0.5).min(0.5) * (1.0 - ramp)).mix(&storm_col, ramp * 0.85);
+    let horizon_day = c(176, 196, 224);
+    let horizon_night = c(12, 19, 40);
+    let storm_col = c(150, 166, 188);
+    let dusk_col = c(240, 146, 108);
+    let fog_col = horizon_night.mix(&horizon_day, day).mix(&dusk_col, (dusk * 0.55).min(0.55) * (1.0 - ramp)).mix(&storm_col, ramp * 0.85);
     if let Ok(mut f) = fog.single_mut() {
         f.color = fog_col;
-        f.falloff = FogFalloff::ExponentialSquared { density: 0.0017 + ramp * 0.0048 };
+        f.falloff = FogFalloff::ExponentialSquared { density: 0.0019 + ramp * 0.0034 };
     }
     clear.0 = fog_col;
 
     if let Ok(m) = sky.single_mut() {
         if let Some(mut mat) = materials.get_mut(&m.0) {
-            let tint = c(30, 40, 74).mix(&Color::WHITE, day).mix(&c(222, 230, 240), ramp * 0.8);
+            // на закате небо тянет в тёплую полосу у горизонта, иначе сумерки выходят серыми
+            let tint = c(22, 32, 64)
+                .mix(&Color::WHITE, day)
+                .mix(&c(226, 158, 122), (dusk * 0.55).min(0.55))
+                .mix(&c(166, 180, 200), ramp * 0.85);
             mat.base_color = tint;
         }
     }

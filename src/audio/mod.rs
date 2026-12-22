@@ -252,6 +252,9 @@ struct Loop {
 #[derive(Resource, Default)]
 pub struct Queue {
     pub items: Vec<Cue>,
+    /// Кладёт интерфейс, когда игрок ждёт звука сознательно (кнопка «Проверить звук»):
+    /// обычный сигнал в меню глушится, а этот проходит и поверх тишины, и поверх кулдауна.
+    pub urgent: bool,
 }
 
 #[derive(Resource)]
@@ -352,6 +355,8 @@ pub struct Seen {
     map: bool,
     stats: bool,
     picked: bool,
+    /// Счётчик нажатий «Проверить звук» в настройках.
+    test: u32,
     hover: usize,
     speed: u32,
     /// Накопленные для кванта поставки единицы ресурса.
@@ -452,6 +457,14 @@ pub fn bridge(
     if picked != seen.picked {
         seen.picked = picked;
         q.items.push(if picked { Cue::Click } else { Cue::Close });
+    }
+    if hud.test_sound != seen.test {
+        seen.test = hud.test_sound;
+        // звонок долгий и громкий, искра короткая: по одному лишь слышимому хвосту
+        // игрок понимает, что вывод есть
+        q.items.push(Cue::Bell);
+        q.items.push(Cue::Ignite);
+        q.urgent = true;
     }
     let hover = hud.hover.unwrap_or(usize::MAX);
     if hover != seen.hover {
@@ -590,6 +603,7 @@ pub fn play(
     conf: Res<crate::settings::Settings>,
 ) {
     let items = std::mem::take(&mut q.items);
+    let urgent = std::mem::take(&mut q.urgent);
     if audio.off || items.is_empty() {
         return;
     }
@@ -602,11 +616,11 @@ pub fn play(
         commands.entity(e).despawn();
         audio.live.pop_front();
     }
-    if hud.ui_quiet() {
+    if hud.ui_quiet() && !urgent {
         return;
     }
     for &c in &items {
-        if audio.cool.get(&c).copied().unwrap_or(-9.0) + c.gap() > now {
+        if !urgent && audio.cool.get(&c).copied().unwrap_or(-9.0) + c.gap() > now {
             continue;
         }
         let Some(h) = audio.cues.get(&c).cloned() else {

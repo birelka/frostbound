@@ -15,8 +15,9 @@ pub enum Shape {
 }
 
 impl Shape {
+    /// Фаза `p` — в радианах; доля цикла снимается делением на TAU.
     fn at(self, p: f32) -> f32 {
-        let x = p - (p / TAU).floor();
+        let x = (p / TAU).fract();
         match self {
             Shape::Sine => (x * TAU).sin(),
             Shape::Tri => {
@@ -289,10 +290,19 @@ impl Sound {
                 if t.harm[h] == 0.0 {
                     continue;
                 }
+                // приращение всегда меньше TAU (f < NYQUIST), поэтому фаза снимается
+                // одним вычитанием: без этого счётчик за 9-секундную петлю дорастает
+                // до 1e5 радиан и f32 начинает округлять шаг — появляется дребезг
                 ph[h] += TAU * f * (h as f32 + 1.0) / SR as f32;
+                if ph[h] >= TAU {
+                    ph[h] -= TAU;
+                }
                 s += t.shape.at(ph[h]) * t.harm[h];
             }
             ch += TAU * f * 2f32.powf(t.chorus / 1200.0) / SR as f32;
+            if ch >= TAU {
+                ch -= TAU;
+            }
             let c = Shape::Sine.at(ch) * 0.45;
             let x = (s + c) * env * t.amp;
             pl += (x * lg - pl) * lp_alpha;

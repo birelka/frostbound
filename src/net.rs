@@ -1,6 +1,7 @@
 //! Игра по локальной сети до четырёх человек: хост считает город, трое гостей строят в нём же.
 //! Хост рассылает снимки и курсоры, гости шлют команды. Только std::net, без внешних крейтов.
 use bevy::prelude::*;
+use frostbound::i18n::{tr, trf};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -164,7 +165,7 @@ impl Net {
             let listener = match TcpListener::bind(("0.0.0.0", port)) {
                 Ok(l) => l,
                 Err(e) => {
-                    let _ = tx.send(Ev::Failed(format!("Не удалось открыть порт {port}: {e}")));
+                    let _ = tx.send(Ev::Failed(trf("Не удалось открыть порт {0}: {1}", &[port.to_string(), e.to_string()])));
                     return;
                 }
             };
@@ -180,7 +181,7 @@ impl Net {
                     },
                     Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(100)),
                     Err(e) => {
-                        let _ = tx.send(Ev::Failed(format!("Ошибка сети: {e}")));
+                        let _ = tx.send(Ev::Failed(trf("Ошибка сети: {0}", &[e.to_string()])));
                         return;
                     }
                 }
@@ -197,13 +198,13 @@ impl Net {
         let (tx, rx) = channel();
         self.rx = Some(Mutex::new(rx));
         self.role = Role::Client;
-        self.status = format!("Подключаемся к {full}…");
+        self.status = trf("Подключаемся к {0}…", &[full.clone()]);
         let stop = self.stop.clone();
         let busy = self.busy.clone();
         std::thread::spawn(move || {
             let target = full.to_socket_addrs().ok().and_then(|mut a| a.next());
             let Some(target) = target else {
-                let _ = tx.send(Ev::Failed("Неверный адрес. Пример: 192.168.1.5".into()));
+                let _ = tx.send(Ev::Failed(tr("Неверный адрес. Пример: 192.168.1.5").into()));
                 return;
             };
             match TcpStream::connect_timeout(&target, Duration::from_secs(5)) {
@@ -213,7 +214,7 @@ impl Net {
                     serve(0, stream, tx, busy, stop);
                 }
                 Err(e) => {
-                    let _ = tx.send(Ev::Failed(format!("Не удалось подключиться: {e}")));
+                    let _ = tx.send(Ev::Failed(trf("Не удалось подключиться: {0}", &[e.to_string()])));
                 }
             }
         });
@@ -250,7 +251,7 @@ impl Net {
                             self.push_roster(tag);
                             self.status = self.waiting();
                         }
-                        Role::Client => self.status = "Подключено".into(),
+                        Role::Client => self.status = tr("Подключено").into(),
                         Role::Off => {}
                     }
                 }
@@ -269,9 +270,9 @@ impl Net {
 
     fn waiting(&self) -> String {
         if self.players() > 1 {
-            format!("В игре {}. Кто-то ещё может подключиться. Ваш адрес: {}:{}", self.players(), self.local_ip, self.port)
+            trf("В игре {0}. Кто-то ещё может подключиться. Ваш адрес: {1}:{2}", &[self.players().to_string(), self.local_ip.clone(), self.port.to_string()])
         } else {
-            format!("Ожидаем друзей… Ваш адрес: {}:{}", self.local_ip, self.port)
+            trf("Ожидаем друзей… Ваш адрес: {0}:{1}", &[self.local_ip.clone(), self.port.to_string()])
         }
     }
 
@@ -292,7 +293,7 @@ impl Net {
                 self.socks.clear();
                 self.connected = false;
                 self.mark = marks();
-                self.status = "Соединение разорвано".into();
+                self.status = tr("Соединение разорвано").into();
                 out.closed = true;
             }
         }
@@ -368,7 +369,7 @@ impl Net {
                 self.mark[tag].on = false;
             }
             self.connected = !self.socks.is_empty();
-            self.status = "Соединение потеряно".into();
+            self.status = tr("Соединение потеряно").into();
         }
     }
 }
@@ -416,7 +417,7 @@ fn serve(slot: usize, stream: TcpStream, tx: Sender<Ev>, busy: Arc<Mutex<u8>>, s
         let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
         let Ok(writer) = stream.try_clone() else {
             release(&busy, slot);
-            let _ = tx.send(Ev::Failed("Ошибка сокета".into()));
+            let _ = tx.send(Ev::Failed(tr("Ошибка сокета").into()));
             return;
         };
         if tx.send(Ev::Connected(slot, writer)).is_err() {

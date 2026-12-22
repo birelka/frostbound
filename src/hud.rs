@@ -5,7 +5,7 @@ use crate::world::{self, Kind, Plots};
 use crate::{Hud, Rng, Screen, Sess};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
-use frostbound::i18n::{self, tr};
+use frostbound::i18n::{self, tr, trf};
 use frostbound::sim::{self, BLD_INFO, CAP, Cmd, Game, HEAT_BONUS, HEAT_NAMES, RES, UPGRADES, WIN_DAY};
 
 use egui::{Align2, Color32, RichText};
@@ -18,6 +18,33 @@ const RES_COL: [Color32; 4] = [
     Color32::from_rgb(130, 176, 228),
 ];
 const ACCENT: Color32 = Color32::from_rgb(255, 190, 110);
+
+// --- токены интерфейса -----------------------------------------------------
+// Сняты с фактических значений setup_style/frame/card, чтобы новая детализация
+// не плодила свои константы. Старые литералы мигрируют по мере правки блоков.
+// Поля Color32 скрыты, а from_rgba_unmultiplied не const — берём const-вариант.
+const BG_CARD: Color32 = Color32::from_rgba_unmultiplied_const(12, 18, 30, 206);
+const BG_MAP: Color32 = Color32::from_rgb(10, 16, 28);
+const LINE_CARD: Color32 = Color32::from_rgba_unmultiplied_const(150, 180, 220, 40);
+const TXT_BRIGHT: Color32 = Color32::from_rgb(226, 238, 255);
+const TXT_SOFT: Color32 = Color32::from_rgb(176, 192, 216);
+const TXT_FAINT: Color32 = Color32::from_rgb(150, 166, 190);
+/// Красный тревоги: в файле встречались (244,128,120) и (244,120,110) — сведён к первому.
+const STATE_BAD: Color32 = Color32::from_rgb(244, 128, 120);
+const STATE_WARN: Color32 = Color32::from_rgb(240, 214, 100);
+const STATE_GOOD: Color32 = Color32::from_rgb(86, 178, 106);
+/// Тёмная тревожная красная: полоса недовольства и цены, которые не потянуть.
+const STATE_DISCORD: Color32 = Color32::from_rgb(200, 84, 72);
+
+const FONT_TINY: f32 = 9.5; // подписи на рисунках (кольцы километров)
+const FONT_SM: f32 = 11.0; // легенда, всплывающие карточки
+const FONT_MD: f32 = 12.5; // small() и обычные подписи
+const FONT_LG: f32 = 14.5; // основной текст
+const FONT_XL: f32 = 19.0; // заголовок панели
+const HAIR: f32 = 1.0; // базовая обводка
+const RULE: f32 = 1.4; // акцентная линия
+const CHIP_R: f32 = 2.0; // плашки, иконки, полоски
+const PANEL_R: f32 = 14.0; // радиус окна/карточки
 
 #[derive(PartialEq)]
 enum Action {
@@ -58,10 +85,10 @@ fn setup_style(ctx: &egui::Context) {
 
 fn frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(12, 18, 30, 206))
-        .corner_radius(egui::CornerRadius::same(14))
+        .fill(BG_CARD)
+        .corner_radius(PANEL_R)
         .inner_margin(egui::Margin::symmetric(14, 9))
-        .stroke(egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 180, 220, 40)))
+        .stroke(egui::Stroke::new(HAIR, LINE_CARD))
 }
 
 /// Плавающая карточка; возвращает её прямоугольник.
@@ -75,9 +102,131 @@ fn card(ctx: &egui::Context, id: &str, anchor: Align2, off: [f32; 2], add: impl 
         .rect
 }
 
-fn swatch(ui: &mut egui::Ui, col: Color32) {
-    let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-    ui.painter().rect_filled(r, 3.0, col);
+/// Светлый тон того же ресурса — для грани/блика на значке.
+const RES_HI: [Color32; 4] = [
+    Color32::from_rgb(214, 220, 236),
+    Color32::from_rgb(240, 192, 138),
+    Color32::from_rgb(184, 242, 184),
+    Color32::from_rgb(196, 230, 255),
+];
+
+const INK: Color32 = Color32::from_rgb(8, 12, 20);
+const TRACK: Color32 = Color32::from_rgb(32, 40, 56);
+
+/// Значок ресурса: цветная плашка не говорит, что это за припас, поэтому у каждого — свой силуэт.
+fn res_icon(ui: &mut egui::Ui, i: usize) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+    let p = ui.painter();
+    let (x, y) = (r.min.x, r.min.y);
+    let st = egui::Stroke::new(0.9, INK);
+    let (col, hi) = (RES_COL[i], RES_HI[i]);
+    let poly = |pts: Vec<egui::Pos2>, fill: Color32| p.add(egui::Shape::convex_polygon(pts, fill, st));
+    let line = |a: egui::Pos2, b: egui::Pos2, w: f32| p.line_segment([a, b], egui::Stroke::new(w, INK));
+    match i {
+        0 => {
+            // уголь: гранёный кусок со светлой верхней гранью
+            poly(vec![
+                egui::pos2(x + 2.0, y + 6.4),
+                egui::pos2(x + 5.0, y + 1.6),
+                egui::pos2(x + 11.2, y + 3.2),
+                egui::pos2(x + 12.4, y + 9.2),
+                egui::pos2(x + 7.8, y + 12.6),
+                egui::pos2(x + 2.8, y + 11.0),
+            ], col);
+            poly(vec![
+                egui::pos2(x + 5.0, y + 1.6),
+                egui::pos2(x + 11.2, y + 3.2),
+                egui::pos2(x + 8.6, y + 6.6),
+                egui::pos2(x + 4.2, y + 6.2),
+            ], hi);
+        }
+        1 => {
+            // дерево: бревно с годовыми кольцами на торце
+            let log = egui::Rect::from_min_max(egui::pos2(x + 1.2, y + 4.6), egui::pos2(x + 11.6, y + 9.8));
+            p.rect_filled(log, 2.2, col);
+            p.rect_stroke(log, 2.2, st, egui::StrokeKind::Inside);
+            line(egui::pos2(x + 3.0, y + 6.2), egui::pos2(x + 9.4, y + 6.2), 0.7);
+            p.circle_filled(egui::pos2(x + 11.4, y + 7.2), 2.4, hi);
+            p.circle_stroke(egui::pos2(x + 11.4, y + 7.2), 2.4, egui::Stroke::new(0.8, INK));
+        }
+        2 => {
+            // еда: яблоко с плодоножкой и листом
+            p.circle_filled(egui::pos2(x + 5.6, y + 8.8), 3.7, col);
+            p.circle_filled(egui::pos2(x + 9.2, y + 8.8), 3.5, col);
+            p.circle_filled(egui::pos2(x + 6.4, y + 7.0), 1.5, hi);
+            line(egui::pos2(x + 7.3, y + 5.4), egui::pos2(x + 7.9, y + 2.4), 1.1);
+            poly(vec![
+                egui::pos2(x + 8.1, y + 3.4),
+                egui::pos2(x + 12.4, y + 1.8),
+                egui::pos2(x + 11.2, y + 4.8),
+            ], hi);
+        }
+        _ => {
+            // сталь: слиток с гранёной шапкой
+            poly(vec![
+                egui::pos2(x + 1.6, y + 11.8),
+                egui::pos2(x + 12.4, y + 11.8),
+                egui::pos2(x + 10.2, y + 6.0),
+                egui::pos2(x + 3.8, y + 6.0),
+            ], col);
+            poly(vec![
+                egui::pos2(x + 3.8, y + 6.0),
+                egui::pos2(x + 10.2, y + 6.0),
+                egui::pos2(x + 8.8, y + 2.6),
+                egui::pos2(x + 5.2, y + 2.6),
+            ], hi);
+        }
+    }
+}
+
+/// Одна цифра на экране итога: подпись сверху, значение крупно, плашка без теней.
+fn end_stat(ui: &mut egui::Ui, label: &str, value: &str) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(94.0, 42.0), egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(r, CHIP_R * 2.0, Color32::from_rgba_unmultiplied(150, 180, 220, 16));
+    p.line_segment(
+        [egui::pos2(r.min.x, r.max.y - 1.0), egui::pos2(r.max.x, r.max.y - 1.0)],
+        egui::Stroke::new(HAIR, LINE_CARD),
+    );
+    p.text(r.center() + egui::vec2(0.0, -9.0), Align2::CENTER_CENTER, label,
+        egui::FontId::proportional(FONT_SM), TXT_FAINT);
+    p.text(r.center() + egui::vec2(0.0, 8.0), Align2::CENTER_CENTER, value,
+        egui::FontId::proportional(17.0), TXT_BRIGHT);
+}
+
+/// Тяжесть записи журнала: беда краснеет, успех зеленеет. Ключевые слова русские, поэтому
+/// тяжесть считается по шаблону записи, а не по переведённому тексту.
+fn severity(s: &str) -> Color32 {
+    const BAD_KW: [&str; 7] = ["бур", "погиб", "голод", "мороз", "сломал", "погас", "впустую"];
+    const OK_KW: [&str; 4] = ["постро", "вернул", "готово", "открыл"];
+    let low = s.to_lowercase();
+    if BAD_KW.iter().any(|k| low.contains(k)) {
+        STATE_BAD
+    } else if OK_KW.iter().any(|k| low.contains(k)) {
+        STATE_GOOD
+    } else {
+        TXT_BRIGHT
+    }
+}
+
+/// Полоска-заполнение с рисками по четвертям: запас видно без подписи предела.
+fn meter(ui: &mut egui::Ui, w: f32, h: f32, frac: f32, col: Color32) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(r, (h / 2.0).min(CHIP_R), TRACK);
+    let f = frac.clamp(0.0, 1.0);
+    if f > 0.02 {
+        let fill = egui::Rect::from_min_size(r.min, egui::vec2(r.width() * f, r.height()));
+        p.rect_filled(fill, (h / 2.0).min(CHIP_R), col);
+    }
+    for q in 1..4 {
+        let qx = r.min.x + r.width() * q as f32 / 4.0;
+        p.line_segment(
+            [egui::pos2(qx, r.min.y + 0.6), egui::pos2(qx, r.max.y - 0.6)],
+            egui::Stroke::new(0.6, INK),
+        );
+    }
+    resp
 }
 
 fn small(t: impl Into<String>) -> RichText {
@@ -407,7 +556,7 @@ fn menu(ctx: &egui::Context, action: &mut Action, can_continue: bool, hud: &mut 
                     }
                     ui.add_space(6.0);
                     ui.label(small(tr("Если друг не подключается, разрешите игре доступ")));
-                    ui.label(small(format!("в брандмауэре Windows (порт {}).", net::PORT)));
+                    ui.label(small(trf("в брандмауэре Windows (порт {0}).", &[net::PORT.to_string()])));
                 }
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
@@ -472,7 +621,18 @@ fn settings(ctx: &egui::Context, hud: &mut Hud, conf: &mut crate::settings::Sett
                         save |= row_slider(ui, "Музыка", &mut conf.music, 0.0..=1.0, true);
                         save |= row_slider(ui, "Эффекты", &mut conf.sfx, 0.0..=1.0, true);
                         ui.add_space(4.0);
+                        // Проверка идёт в обход правила «в меню и в настройках из меню
+                        // интерфейс молчит»: иначе кнопка молчала бы ровно там, где её жмут.
+                        let muted = conf.master <= 0.001;
+                        if ui.add_enabled(!muted, egui::Button::new(tr("Проверить звук"))).clicked() {
+                            hud.test_sound = hud.test_sound.wrapping_add(1);
+                        }
                         ui.label(small(tr("Громкость применяется сразу, в том же кадре — перезапуск не нужен.")));
+                        ui.label(small(if muted {
+                            tr("Общая громкость на нуле — поднимите ползунок, иначе проверку не слышно.")
+                        } else {
+                            tr("Слышны оба удара — вывод работает. Тишина чаще всего значит, что система направила звук на другое устройство: проверьте динамик в настройках ОС.")
+                        }));
                     }
                     2 => {
                         save |= row_check(ui, "Полный экран", "Без рамок и заголовка окна — игра занимает весь монитор.", &mut conf.fullscreen);
@@ -543,7 +703,11 @@ fn afford(g: &Game, (wood, steel): (f64, f64)) -> bool {
     g.res[1] >= wood && g.res[3] >= steel
 }
 fn cost_txt((wood, steel): (f64, f64)) -> String {
-    if steel > 0.0 { format!("{wood:.0} дер. + {steel:.0} ст.") } else { format!("{wood:.0} дер.") }
+    if steel > 0.0 {
+        format!("{wood:.0} {} + {steel:.0} {}", tr("дер."), tr("ст."))
+    } else {
+        format!("{wood:.0} {}", tr("дер."))
+    }
 }
 fn cost_short((wood, steel): (f64, f64)) -> String {
     if steel > 0.0 { format!("{wood:.0}{} {steel:.0}{}", tr("д"), tr("с")) } else { format!("{wood:.0}{}", tr("д")) }
@@ -558,13 +722,13 @@ fn gathering(ctx: &egui::Context, asm: &world::Assembly) {
     let topic = tr(world::folk::TOPICS[(asm.topic as usize).min(world::folk::TOPICS.len() - 1)]);
     card(ctx, "assembly", Align2::CENTER_TOP, [0.0, 98.0], |ui| {
         ui.set_max_width(420.0);
-        ui.label(RichText::new(format!("Сход · {topic}")).size(15.0).strong().color(ACCENT));
+        ui.label(RichText::new(trf("Сход · {0}", &[topic.to_string()])).size(15.0).strong().color(ACCENT));
         if asm.voting {
             let all = (asm.yes + asm.no).max(1) as f32;
             ui.horizontal(|ui| {
-                ui.label(small(format!("за {}", asm.yes)));
+                ui.label(small(trf("за {0}", &[asm.yes.to_string()])));
                 ui.add(egui::ProgressBar::new(asm.yes as f32 / all).desired_width(150.0));
-                ui.label(small(format!("против {}", asm.no)));
+                ui.label(small(trf("против {0}", &[asm.no.to_string()])));
             });
         } else {
             ui.label(small(tr("народ собирается на площадь")));
@@ -580,7 +744,7 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr("База")).strong().color(ACCENT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(small(format!("защита {:.0}", g.defense())));
+                ui.label(small(trf("защита {0}", &[format!("{:.0}", g.defense())])));
             });
         });
         ui.label(small(tr("Уровни построек")));
@@ -595,7 +759,7 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let cost = g.lvl_cost(b);
                     let ok = lv < sim::MAX_LVL && afford(g, cost);
-                    let tip = format!("Ур. {}: +10% к выработке · {}", lv + 1, cost_txt(cost));
+                    let tip = trf("Ур. {0}: +10% к выработке · {1}", &[(lv + 1).to_string(), cost_txt(cost)]);
                     if ui.add_enabled(ok, egui::Button::new("+").min_size(egui::vec2(22.0, 18.0))).on_hover_text(tip).clicked() {
                         cmds.push(Cmd::LevelUp(b));
                     }
@@ -608,7 +772,7 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
             for b in 0..5 {
                 let w = g.work[b] as f64;
                 if w > 0.0 {
-                    ui.label(small(format!("{} +{:.1}/ч", nm[b], w * g.per_worker(b))));
+                    ui.label(small(format!("{} +{:.1}{}", nm[b], w * g.per_worker(b), tr("/ч"))));
                 }
             }
         });
@@ -617,8 +781,15 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
         ui.label(small(format!("{} {:.0}: {} {:.0}, {} {:.0}", tr("Население"), g.total(), tr("больных"), g.sick, tr("погибло"), g.dead)));
         let cost = g.wall_cost();
         let ok = g.walls < 16 && afford(g, cost);
-        let tip = format!("Частокол вокруг города: +2 к защите. Ближайший налёт: сила {:.0} против защиты {:.0}.", g.next_raid_force(), g.defense());
-        if ui.add_enabled(ok, egui::Button::new(format!("Укрепить · {} ({}/16)", cost_short(cost), g.walls))).on_hover_text(tip).clicked() {
+        let tip = trf(
+            "Частокол вокруг города: +2 к защите. Ближайший налёт: сила {0} против защиты {1}.",
+            &[format!("{:.0}", g.next_raid_force()), format!("{:.0}", g.defense())],
+        );
+        if ui
+            .add_enabled(ok, egui::Button::new(trf("Укрепить · {0} ({1}/16)", &[cost_short(cost), g.walls.to_string()])))
+            .on_hover_text(tip)
+            .clicked()
+        {
             cmds.push(Cmd::Wall);
         }
         ui.label(small(format!("{} {:.0} · {}: {}", tr("Налёт: сила"), g.next_raid_force(), tr("оружие мастерской"), g.arms)));
@@ -643,13 +814,13 @@ fn scout_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
             let what = if g.exp_loc < 0 {
                 tr("ищут новые места").to_string()
             } else {
-                format!("идут в «{}»", sim::LOCS[(g.exp_loc as usize).min(sim::LOC_COUNT - 1)].name)
+                trf("идут в «{0}»", &[tr(sim::LOCS[(g.exp_loc as usize).min(sim::LOC_COUNT - 1)].name).to_string()])
             };
             ui.label(small(format!("{}: {what}, {} {:.0} {}", tr("Отряд в пути"), tr("ещё"), g.exp_t.ceil(), tr("ч"))));
         } else {
             ui.label(small(format!("{}: {} / {}", tr("Открыто мест"), g.known_count(), sim::LOC_COUNT)));
             let can = g.res[2] >= sim::EXPLORE_FOOD && (g.known_count() as usize) < sim::LOC_COUNT;
-            if ui.add_enabled(can, egui::Button::new(format!("Разведать неизвестное · {:.0} еды", sim::EXPLORE_FOOD))).clicked() {
+            if ui.add_enabled(can, egui::Button::new(trf("Разведать неизвестное · {0} еды", &[format!("{:.0}", sim::EXPLORE_FOOD)]))).clicked() {
                 cmds.push(Cmd::Explore(-1));
             }
         }
@@ -673,8 +844,102 @@ fn loc_color(kind: u8) -> Color32 {
 }
 
 /// Глобальная карта земель: город в центре, открытые места цветом, остальное серым со знаком вопроса.
+/// Стороны света на розе ветров: в кириллических локалях свои сокращения, в латинице — N/E/S/W.
+fn compass() -> [&'static str; 4] {
+    match i18n::get() {
+        i18n::Lang::En => ["N", "E", "S", "W"],
+        i18n::Lang::De => ["N", "O", "S", "W"],
+        i18n::Lang::Uk => ["Пн", "Сх", "Пд", "Зх"],
+        _ => ["С", "В", "Ю", "З"],
+    }
+}
+
+/// Детерминированный шум подложки карты: один и тот же узор каждый кадр.
+fn map_n(a: i32, b: i32) -> f32 {
+    let mut x = (a as u32).wrapping_mul(0x9E37_79B9) ^ (b as u32).wrapping_mul(0x85EB_CA6B);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x27D4_EB4F);
+    x ^= x >> 12;
+    x as f32 / u32::MAX as f32
+}
+
+fn tri(p: &egui::Painter, pts: [egui::Pos2; 3], col: Color32) {
+    p.add(egui::Shape::convex_polygon(pts.to_vec(), col, egui::Stroke::NONE));
+}
+
+/// Значок места: у каждого типа свой силуэт, чтобы карту читали без подписей.
+fn loc_glyph(p: &egui::Painter, at: egui::Pos2, kind: u8, col: Color32) {
+    let ink = Color32::from_rgb(8, 13, 23);
+    let st = egui::Stroke::new(1.15, ink);
+    p.circle_filled(at, 7.4, col);
+    p.circle_stroke(at, 7.4, egui::Stroke::new(1.1, Color32::from_rgb(8, 12, 20)));
+    match kind {
+        0 => {
+            // вода: две волны
+            for k in [-1.0f32, 1.0] {
+                let y = at.y + k * 1.9;
+                p.line_segment([egui::pos2(at.x - 4.4, y + 1.0), egui::pos2(at.x - 1.5, y - 1.0)], st);
+                p.line_segment([egui::pos2(at.x - 1.5, y - 1.0), egui::pos2(at.x + 1.5, y + 1.0)], st);
+                p.line_segment([egui::pos2(at.x + 1.5, y + 1.0), egui::pos2(at.x + 4.4, y - 1.0)], st);
+            }
+        }
+        1 => {
+            // рудник: гора с выработкой
+            tri(p, [egui::pos2(at.x - 4.6, at.y + 3.6), egui::pos2(at.x, at.y - 4.4), egui::pos2(at.x + 4.6, at.y + 3.6)], ink);
+            tri(p, [egui::pos2(at.x - 1.2, at.y + 3.6), egui::pos2(at.x + 0.4, at.y - 0.6), egui::pos2(at.x + 2.4, at.y + 3.6)], col);
+        }
+        2 => {
+            // рыба: тело и хвост
+            p.circle_filled(at + egui::vec2(-1.2, 0.0), 2.9, ink);
+            tri(p, [egui::pos2(at.x + 1.4, at.y), egui::pos2(at.x + 5.0, at.y - 2.8), egui::pos2(at.x + 5.0, at.y + 2.8)], ink);
+        }
+        3 => {
+            // стан: шатёр с входом
+            tri(p, [egui::pos2(at.x - 4.8, at.y + 3.8), egui::pos2(at.x, at.y - 4.6), egui::pos2(at.x + 4.8, at.y + 3.8)], ink);
+            tri(p, [egui::pos2(at.x - 1.1, at.y + 3.8), egui::pos2(at.x, at.y - 0.4), egui::pos2(at.x + 1.1, at.y + 3.8)], col);
+        }
+        4 => {
+            // бор: ёлка в три яруса
+            for (k, w) in [4.6f32, 3.4, 2.2].iter().enumerate() {
+                let y = at.y + 3.4 - k as f32 * 2.6;
+                tri(p, [egui::pos2(at.x - w, y), egui::pos2(at.x, y - 3.4), egui::pos2(at.x + w, y)], ink);
+            }
+        }
+        5 => {
+            // пещера: арка входа
+            p.circle_filled(at + egui::vec2(0.0, 1.2), 3.6, ink);
+            p.rect_filled(egui::Rect::from_min_size(egui::pos2(at.x - 3.6, at.y + 1.2), egui::vec2(7.2, 3.4)), 0.0, col);
+            p.line_segment([egui::pos2(at.x - 4.8, at.y + 4.6), egui::pos2(at.x + 4.8, at.y + 4.6)], st);
+        }
+        _ => {
+            // подземелье: череп
+            p.circle_filled(at + egui::vec2(0.0, -1.2), 3.2, ink);
+            p.rect_filled(egui::Rect::from_min_size(egui::pos2(at.x - 2.0, at.y + 1.2), egui::vec2(4.0, 2.6)), 1.0, ink);
+            p.circle_filled(at + egui::vec2(-1.3, -1.6), 1.0, col);
+            p.circle_filled(at + egui::vec2(1.3, -1.6), 1.0, col);
+        }
+    }
+}
+
+/// Пунктирная тропа от города к месту.
+fn trail(p: &egui::Painter, a: egui::Pos2, b: egui::Pos2, col: Color32) {
+    let d = b - a;
+    let len = d.length();
+    if len < 1.0 {
+        return;
+    }
+    let u = d / len;
+    let step = 9.0;
+    let mut t = 5.0;
+    while t < len - 4.0 {
+        p.line_segment([a + u * t, a + u * (t + 4.2).min(len - 4.0)], egui::Stroke::new(1.1, col));
+        t += step;
+    }
+}
+
 fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) {
-    let size = egui::vec2(700.0, 560.0);
+    let size = egui::vec2(724.0, 512.0);
+    let time = ctx.input(|i| i.time as f32);
     egui::Area::new(egui::Id::new("map")).order(egui::Order::Foreground).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
         frame().inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -687,82 +952,311 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
             });
             let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
             let p = ui.painter_at(rect);
-            let c = rect.center();
-            let radius = (size.y * 0.5 - 8.0).min(size.x * 0.5 - 8.0);
-            p.rect_filled(rect, 12.0, Color32::from_rgb(10, 16, 28));
-            let rk = |d: f32| 26.0 + (d / 9.0) * (radius - 40.0);
+            p.rect_filled(rect, PANEL_R, BG_MAP);
+            // легенда идёт отдельной колонкой слева, поэтому круг сдвинут вправо и подогнан под обе оси
+            let col_w = 152.0f32;
+            let radius = ((size.y - 26.0) * 0.5).min((size.x - col_w - 20.0) * 0.5);
+            let c = egui::pos2(rect.min.x + col_w + radius + 6.0, rect.center().y);
+            let rk = |d: f32| 30.0 + (d / 9.0) * (radius - 46.0);
             let at = |angle: f32, r: f32| c + egui::vec2(angle.cos(), -angle.sin()) * r;
-            for k in 1..=4 {
-                p.circle_stroke(c, rk(k as f32 * 9.0 / 4.0), egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 150, 190, 34)));
+            // экранная ось Y смотрит вниз, а углы мест заданы в математической: разворачиваем обратно
+            let ang = |q: egui::Pos2| -(q - c).angle();
+            // ---------- подложка: чертёжная сетка, рельеф, лес и озёра ----------
+            let grid = egui::Stroke::new(0.6, Color32::from_rgba_unmultiplied(120, 150, 190, 16));
+            let mut k = 0i32;
+            while (c.x - radius) + k as f32 * 22.0 < c.x + radius {
+                let x = (c.x - radius) + k as f32 * 22.0;
+                p.line_segment([egui::pos2(x, c.y - radius), egui::pos2(x, c.y + radius)], grid);
+                let y = (c.y - radius) + k as f32 * 22.0;
+                p.line_segment([egui::pos2(c.x - radius, y), egui::pos2(c.x + radius, y)], grid);
+                k += 1;
             }
-            // сектора, где разведчиков ещё не было, — серые, со знаком вопроса
-            let sectors = 12usize;
+            // сектор неизвестен, если в нём не бывали: рельеф проступает только там, где ходили разведчики
             let full = std::f32::consts::TAU;
+            let sectors = 12usize;
+            let known_sector = |a: f32| -> bool {
+                let s = (a.rem_euclid(full) / full * sectors as f32) as usize % sectors;
+                (0..sim::LOC_COUNT).any(|i| {
+                    let ai = sim::LOCS[i].angle.rem_euclid(full);
+                    let si = (ai / full * sectors as f32) as usize % sectors;
+                    g.loc_known(i) && si == s
+                })
+            };
+            // горные хребты: три луча-ломаных, от города к краю
+            for h in 0..3 {
+                let base = full * h as f32 / 3.0 + 0.6;
+                let mut pts: Vec<egui::Pos2> = Vec::new();
+                for j in 0..7 {
+                    let t = j as f32 / 6.0;
+                    let a = base + (map_n(h, j) - 0.5) * 0.5;
+                    pts.push(at(a, 40.0 + t * (radius - 52.0)));
+                }
+                for w in pts.windows(2) {
+                    if known_sector(ang(w[0])) {
+                        p.line_segment([w[0], w[1]], egui::Stroke::new(1.4, Color32::from_rgba_unmultiplied(96, 116, 150, 120)));
+                    }
+                }
+                for (j, q) in pts.iter().enumerate().skip(1) {
+                    if known_sector(ang(*q)) {
+                        let u = (*q - pts[j - 1]).normalized();
+                        let n = egui::vec2(-u.y, u.x);
+                        tri(&p, [*q - u * 4.0 + n * 2.4, *q + u * 4.0 + n * 2.4, *q - n * 4.2], Color32::from_rgba_unmultiplied(150, 170, 204, 150));
+                    }
+                }
+            }
+            // озёра: пятна воды в секторе рыбных мест и озёр
+            for i in (0..sim::LOC_COUNT).step_by(3) {
+                let l = &sim::LOCS[i];
+                if l.kind != 0 && l.kind != 2 {
+                    continue;
+                }
+                if !g.loc_known(i) {
+                    continue;
+                }
+                let q = at(l.angle, rk(l.dist));
+                for o in 0..3 {
+                    let off = egui::vec2(map_n(i as i32, o) - 0.5, map_n(o, i as i32) - 0.5) * 16.0;
+                    p.circle_filled(q + off, 6.0 + map_n(i as i32, o + 4) * 7.0, Color32::from_rgba_unmultiplied(58, 104, 156, 96));
+                }
+            }
+            // лес: мелкие треугольники, гуще у города
+            for t in 0..190 {
+                let a = map_n(t, 3) * full;
+                let r = 46.0 + map_n(t, 11) * (radius - 62.0);
+                if !known_sector(a) {
+                    continue;
+                }
+                let near = 1.0 - ((r - 46.0) / (radius - 62.0)).min(1.0);
+                if map_n(t, 17) > 0.34 + near * 0.5 {
+                    continue;
+                }
+                let q = at(a, r);
+                let s = 2.0 + map_n(t, 5) * 1.6;
+                tri(&p, [egui::pos2(q.x - s, q.y + s), egui::pos2(q.x, q.y - s * 1.6), egui::pos2(q.x + s, q.y + s)],
+                    Color32::from_rgba_unmultiplied(74, 122, 108, (70.0 + near * 90.0) as u8));
+            }
+            // ---------- круг города и километраж ----------
+            let unit = tr("км");
+            for k in 1..=4 {
+                let r = rk(k as f32 * 9.0 / 4.0);
+                p.circle_stroke(c, r, egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 150, 190, 34)));
+                p.text(at(3.0 * std::f32::consts::FRAC_PI_4, r), Align2::CENTER_BOTTOM,
+                    format!("{} {}", k * 2, unit),
+                    egui::FontId::proportional(FONT_TINY), Color32::from_rgba_unmultiplied(150, 170, 200, 130));
+            }
+            // роза ветров
+            for k in 0..24 {
+                let a = full * k as f32 / 24.0;
+                let big = k % 6 == 0;
+                let r0 = radius - if big { 12.0 } else { 6.0 };
+                p.line_segment([at(a, r0), at(a, radius - 1.0)],
+                    egui::Stroke::new(if big { 1.4 } else { 0.8 }, Color32::from_rgba_unmultiplied(150, 175, 210, if big { 150 } else { 70 })));
+            }
+            for (i, lbl) in compass().into_iter().enumerate() {
+                let a = std::f32::consts::FRAC_PI_2 - i as f32 * std::f32::consts::FRAC_PI_2;
+                p.text(at(a, radius - 22.0), Align2::CENTER_CENTER, lbl, egui::FontId::proportional(13.0),
+                    Color32::from_rgba_unmultiplied(206, 220, 242, 210));
+            }
+            // неизвестные секторы
             for s in 0..sectors {
                 let a0 = full * s as f32 / sectors as f32;
                 let a1 = full * (s + 1) as f32 / sectors as f32;
-                let touched = (0..sim::LOC_COUNT).any(|i| {
-                    let a = sim::LOCS[i].angle.rem_euclid(full);
-                    g.loc_known(i) && a >= a0 && a < a1
-                });
-                if touched {
+                if known_sector((a0 + a1) * 0.5) {
                     continue;
                 }
                 let mut pts: Vec<egui::Pos2> = vec![c];
                 for j in 0..=12 {
                     pts.push(at(a0 + (a1 - a0) * j as f32 / 12.0, radius));
                 }
-                p.add(egui::Shape::convex_polygon(pts, Color32::from_rgba_unmultiplied(132, 138, 152, 24), egui::Stroke::NONE));
+                p.add(egui::Shape::convex_polygon(pts, Color32::from_rgba_unmultiplied(132, 138, 152, 26), egui::Stroke::NONE));
                 let q = at((a0 + a1) * 0.5, radius * 0.66);
-                p.text(q, Align2::CENTER_CENTER, "?", egui::FontId::proportional(40.0), Color32::from_rgba_unmultiplied(150, 158, 176, 54));
+                p.text(q, Align2::CENTER_CENTER, "?", egui::FontId::proportional(34.0), Color32::from_rgba_unmultiplied(150, 158, 176, 58));
             }
-            // город
-            p.circle_filled(c, 6.0, Color32::from_rgb(255, 190, 110));
-            p.circle_stroke(c, 10.0, egui::Stroke::new(1.5, Color32::from_rgba_unmultiplied(255, 190, 110, 150)));
-            p.text(c + egui::vec2(14.0, 0.0), Align2::LEFT_CENTER, tr("Город"), egui::FontId::proportional(12.0), Color32::from_rgb(255, 214, 150));
-            // места
+            p.circle_stroke(c, radius, egui::Stroke::new(1.4, Color32::from_rgba_unmultiplied(150, 180, 220, 70)));
+            // ---------- тропы ----------
+            let going = g.exploring();
+            let exp = if going && g.exp_loc >= 0 { (g.exp_loc as usize).min(sim::LOC_COUNT - 1) } else { usize::MAX };
+            // exp_t тает от длительности к нулю: отряд сначала доходит, потом возвращается
+            let phase = if going { (1.0 - g.exp_t / g.exp_dur.max(0.001)).clamp(0.0, 1.0) as f32 } else { 0.0 };
+            for i in 0..sim::LOC_COUNT {
+                if !g.loc_known(i) {
+                    continue;
+                }
+                let l = &sim::LOCS[i];
+                let col = if i == exp {
+                    Color32::from_rgba_unmultiplied(255, 200, 120, 230)
+                } else if l.danger > 0 {
+                    Color32::from_rgba_unmultiplied(214, 120, 110, 90)
+                } else {
+                    Color32::from_rgba_unmultiplied(170, 190, 220, 60)
+                };
+                trail(&p, c, at(l.angle, rk(l.dist)), col);
+            }
+            // ---------- город ----------
+            p.circle_filled(c, 17.0, Color32::from_rgba_unmultiplied(30, 40, 62, 230));
+            p.circle_stroke(c, 17.0, egui::Stroke::new(1.6, Color32::from_rgba_unmultiplied(255, 190, 110, 190)));
+            for k in 0..8 {
+                let a = full * k as f32 / 8.0 + 0.4;
+                let q = at(a, 12.0);
+                tri(&p, [egui::pos2(q.x - 2.4, q.y + 2.0), egui::pos2(q.x, q.y - 2.6), egui::pos2(q.x + 2.4, q.y + 2.0)],
+                    Color32::from_rgba_unmultiplied(226, 186, 128, 190));
+            }
+            p.circle_filled(c, 4.2, ACCENT);
+            p.text(c + egui::vec2(0.0, 24.0), Align2::CENTER_TOP, tr("Город"), egui::FontId::proportional(13.5), Color32::from_rgb(255, 214, 150));
+            // ---------- места ----------
             let mpos = resp.hover_pos();
             let mut hover: Option<usize> = None;
             for i in 0..sim::LOC_COUNT {
                 let l = &sim::LOCS[i];
                 let pos = at(l.angle, rk(l.dist));
                 if let Some(m) = mpos {
-                    if m.distance(pos) < 13.0 {
+                    if m.distance(pos) < 15.0 {
                         hover = Some(i);
                     }
                 }
                 if g.loc_known(i) {
-                    let col = loc_color(l.kind);
-                    p.circle_filled(pos, 6.0, col);
-                    p.circle_stroke(pos, 6.0, egui::Stroke::new(1.2, Color32::from_rgb(8, 12, 20)));
-                    if l.danger > 0 {
-                        p.circle_filled(pos + egui::vec2(7.0, -6.0), 2.6, Color32::from_rgb(244, 128, 120));
+                    loc_glyph(&p, pos, l.kind, loc_color(l.kind));
+                    for d in 0..l.danger {
+                        let q = pos + egui::vec2(6.0 + d as f32 * 5.0, -9.0);
+                        tri(&p, [egui::pos2(q.x - 2.2, q.y + 1.8), egui::pos2(q.x, q.y - 2.2), egui::pos2(q.x + 2.2, q.y + 1.8)],
+                            if l.danger > 1 { Color32::from_rgb(236, 96, 82) } else { Color32::from_rgb(240, 172, 96) });
                     }
-                    p.text(pos + egui::vec2(0.0, 10.0), Align2::CENTER_TOP, tr(l.name), egui::FontId::proportional(10.5), Color32::from_rgb(196, 208, 226));
+                    if i == exp {
+                        let t = if phase < 0.5 { phase * 2.0 } else { 2.0 - phase * 2.0 };
+                        p.circle_filled(c + (pos - c) * t, 3.6, Color32::from_rgb(255, 232, 176));
+                        p.circle_stroke(c + (pos - c) * t, 3.6, egui::Stroke::new(1.0, Color32::from_rgb(80, 52, 16)));
+                    }
+                    let label = if hover == Some(i) { 13.5 } else { 11.0 };
+                    p.text(pos + egui::vec2(0.0, 12.0), Align2::CENTER_TOP, tr(l.name), egui::FontId::proportional(label),
+                        if hover == Some(i) { Color32::from_rgb(240, 246, 255) } else { Color32::from_rgb(186, 200, 222) });
                 } else {
-                    p.circle_filled(pos, 9.0, Color32::from_rgb(72, 78, 92));
-                    p.circle_stroke(pos, 9.0, egui::Stroke::new(1.0, Color32::from_rgb(108, 114, 130)));
-                    p.text(pos, Align2::CENTER_CENTER, "?", egui::FontId::proportional(12.0), Color32::from_rgb(210, 216, 228));
+                    p.circle_filled(pos, 8.4, Color32::from_rgb(58, 64, 78));
+                    p.circle_stroke(pos, 8.4, egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 160, 180, 120)));
+                    p.text(pos, Align2::CENTER_CENTER, "?", egui::FontId::proportional(FONT_SM), Color32::from_rgb(206, 214, 228));
+                }
+            }
+            // ---------- колонка легенды слева: круг сдвинут, чтобы не задевать панели HUD ----------
+            let lx = rect.min.x + 8.0;
+            let sep = lx + col_w - 12.0;
+            let mut ly = rect.min.y + 12.0;
+            p.line_segment([egui::pos2(sep, rect.min.y + 8.0), egui::pos2(sep, rect.max.y - 8.0)],
+                egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 150, 190, 46)));
+            p.text(egui::pos2(lx, ly), Align2::LEFT_TOP, tr("Условные знаки"), egui::FontId::proportional(12.5), ACCENT);
+            ly += 20.0;
+            for i in 0..sim::LOC_KINDS.len() {
+                loc_glyph(&p, egui::pos2(lx + 10.0, ly + 7.0), i as u8, loc_color(i as u8));
+                p.text(egui::pos2(lx + 24.0, ly), Align2::LEFT_TOP, tr(sim::LOC_KINDS[i]), egui::FontId::proportional(FONT_SM), Color32::from_rgb(198, 210, 228));
+                ly += 19.0;
+            }
+            ly += 10.0;
+            p.text(egui::pos2(lx, ly), Align2::LEFT_TOP, tr("Опасность"), egui::FontId::proportional(12.5), ACCENT);
+            ly += 20.0;
+            for d in 0..sim::DANGER.len() {
+                let q = egui::pos2(lx + 8.0, ly + 5.0);
+                for k in 0..d {
+                    let x = q.x + k as f32 * 6.0;
+                    tri(&p, [egui::pos2(x - 2.4, q.y + 2.0), egui::pos2(x, q.y - 2.4), egui::pos2(x + 2.4, q.y + 2.0)],
+                        if d > 1 { Color32::from_rgb(236, 96, 82) } else { Color32::from_rgb(240, 172, 96) });
+                }
+                p.text(egui::pos2(lx + 30.0, ly), Align2::LEFT_TOP, tr(sim::DANGER[d]), egui::FontId::proportional(FONT_SM), Color32::from_rgb(198, 210, 228));
+                ly += 19.0;
+            }
+            ly += 10.0;
+            let open = (0..sim::LOC_COUNT).filter(|&i| g.loc_known(i)).count();
+            p.text(egui::pos2(lx, ly), Align2::LEFT_TOP,
+                trf("{0} из {1} мест", &[open.to_string(), sim::LOC_COUNT.to_string()]),
+                egui::FontId::proportional(11.5), Color32::from_rgb(176, 192, 216));
+            ly += 18.0;
+            if going {
+                p.line_segment([egui::pos2(lx, ly - 5.0), egui::pos2(sep - 4.0, ly - 5.0)],
+                    egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 150, 190, 46)));
+                p.text(egui::pos2(lx, ly), Align2::LEFT_TOP,
+                    if exp == usize::MAX { tr("Разведка ищет новые места") } else { tr("Отряд в пути") },
+                    egui::FontId::proportional(12.0), Color32::from_rgb(255, 200, 120));
+                if exp != usize::MAX {
+                    ly += 16.0;
+                    p.text(egui::pos2(lx, ly), Align2::LEFT_TOP, tr(sim::LOCS[exp].name),
+                        egui::FontId::proportional(11.5), Color32::from_rgb(226, 234, 246));
+                }
+                ly += 16.0;
+                let done = (phase * 100.0).round() as i32;
+                p.text(egui::pos2(lx, ly), Align2::LEFT_TOP, trf("пройдено {0}% пути", &[done.to_string()]),
+                    egui::FontId::proportional(FONT_SM), Color32::from_rgb(176, 192, 216));
+                ly += 16.0;
+                p.text(egui::pos2(lx, ly), Align2::LEFT_TOP, trf("в пути ещё {0} ч", &[g.exp_t.max(0.0).round().to_string()]),
+                    egui::FontId::proportional(FONT_SM), Color32::from_rgb(176, 192, 216));
+                ly += 16.0;
+            }
+            if sim::storm_at(g.day() as f64) {
+                ly += 8.0;
+                let a = 0.55 + 0.45 * (time * 3.0).sin();
+                p.text(egui::pos2(lx, ly), Align2::LEFT_TOP, tr("Буря за кромкой леса"),
+                    egui::FontId::proportional(12.0), Color32::from_rgba_unmultiplied(244, 128, 120, (140.0 + 115.0 * a) as u8));
+            }
+            // ---------- карточка под курсором ----------
+            if let (Some(i), Some(m)) = (hover, mpos) {
+                let l = &sim::LOCS[i];
+                let w = 236.0f32;
+                let hgt = if g.loc_known(i) { 116.0 } else { 46.0 };
+                let mut q = egui::Rect::from_min_size(m + egui::vec2(16.0, 12.0), egui::vec2(w, hgt));
+                if q.max.x > rect.max.x - 4.0 {
+                    q = q.translate(egui::vec2(-(w + 32.0), 0.0));
+                }
+                if q.max.y > rect.max.y - 4.0 {
+                    q = q.translate(egui::vec2(0.0, -(hgt + 28.0)));
+                }
+                p.rect_filled(q, 10.0, Color32::from_rgba_unmultiplied(14, 21, 36, 244));
+                p.rect_stroke(q, 10.0, egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 180, 220, 70)), egui::StrokeKind::Inside);
+                let mut y = q.min.y + 8.0;
+                if g.loc_known(i) {
+                    p.text(egui::pos2(q.min.x + 10.0, y), Align2::LEFT_TOP, tr(l.name), egui::FontId::proportional(14.5), loc_color(l.kind));
+                    y += 19.0;
+                    p.text(egui::pos2(q.min.x + 10.0, y), Align2::LEFT_TOP,
+                        format!("{} · {:.1} {}", tr(sim::LOC_KINDS[l.kind as usize]), l.dist, tr("км")),
+                        egui::FontId::proportional(FONT_SM), Color32::from_rgb(176, 192, 216));
+                    y += 15.0;
+                    p.text(egui::pos2(q.min.x + 10.0, y), Align2::LEFT_TOP, tr(sim::DANGER[l.danger as usize]),
+                        egui::FontId::proportional(FONT_SM),
+                        if l.danger == 0 { Color32::from_rgb(150, 200, 160) } else { Color32::from_rgb(236, 140, 120) });
+                    y += 19.0;
+                    let mx = l.loot.iter().fold(1.0f32, |a, &v| a.max(v));
+                    for r in 0..4 {
+                        let v = l.loot[r];
+                        let bw = (w - 20.0) * 0.62;
+                        p.text(egui::pos2(q.min.x + 10.0, y - 1.0), Align2::LEFT_TOP, tr(sim::RES[r]), egui::FontId::proportional(10.0), Color32::from_rgb(150, 166, 190));
+                        p.rect_filled(egui::Rect::from_min_size(egui::pos2(q.min.x + 52.0, y), egui::vec2(bw, 6.0)), 3.0,
+                            Color32::from_rgba_unmultiplied(70, 84, 110, 90));
+                        if v > 0.0 {
+                            p.rect_filled(egui::Rect::from_min_size(egui::pos2(q.min.x + 52.0, y), egui::vec2(bw * (v / mx).min(1.0) as f32, 6.0)),
+                                3.0, RES_COL[r]);
+                            p.text(egui::pos2(q.min.x + 56.0 + bw, y - 1.0), Align2::LEFT_TOP, format!("{:.0}", v),
+                                egui::FontId::proportional(10.0), Color32::from_rgb(214, 224, 240));
+                        }
+                        y += 13.0;
+                    }
+                    y += 2.0;
+                    p.text(egui::pos2(q.min.x + 10.0, y), Align2::LEFT_TOP,
+                        if g.exploring() { tr("отряд уже в пути") } else { tr("Клик — отправить отряд") },
+                        egui::FontId::proportional(10.5), Color32::from_rgb(150, 166, 190));
+                } else {
+                    p.text(egui::pos2(q.min.x + 10.0, y), Align2::LEFT_TOP, tr("Неизвестное место"),
+                        egui::FontId::proportional(14.0), Color32::from_rgb(206, 214, 228));
+                    y += 19.0;
+                    p.text(egui::pos2(q.min.x + 10.0, y), Align2::LEFT_TOP,
+                        tr("Отправьте разведку за кромку леса."), egui::FontId::proportional(10.5), Color32::from_rgb(166, 180, 204));
                 }
             }
             let msg = match hover {
-                Some(i) if g.loc_known(i) => {
-                    let l = &sim::LOCS[i];
-                    format!(
-                        "{} «{}» · {} · {:.1} км · добыча: уголь {:.0}, дерево {:.0}, еда {:.0}, сталь {:.0}. Клик — отправить отряд.",
-                        tr(sim::LOC_KINDS[l.kind as usize]), tr(l.name), tr(sim::DANGER[l.danger as usize]), l.dist, l.loot[0], l.loot[1], l.loot[2], l.loot[3]
-                    )
-                }
-                Some(_) => tr("Здесь ещё не ступала нога разведчика — отправьте разведку за кромку леса.").to_string(),
-                None if g.exploring() => tr("Отряд в пути…").to_string(),
-                None => tr("Клик по открытому месту — экспедиция. Неизвестные места серые, со знаком вопроса.").to_string(),
+                Some(i) if !g.loc_known(i) => tr("Здесь ещё не ступала нога разведчика — отправьте разведку за кромку леса.").to_string(),
+                None if going => tr("Отряд в пути…").to_string(),
+                _ => tr("Клик по открытому месту — экспедиция. Неизвестные места серые, со знаком вопроса.").to_string(),
             };
             ui.label(small(msg));
             if resp.clicked() {
                 if let Some(cur) = resp.interact_pointer_pos() {
                     let near = (0..sim::LOC_COUNT)
                         .map(|i| (i, at(sim::LOCS[i].angle, rk(sim::LOCS[i].dist)).distance(cur)))
-                        .filter(|(_, d)| *d < 14.0)
+                        .filter(|(_, d)| *d < 15.0)
                         .min_by(|a, b| a.1.total_cmp(&b.1))
                         .map(|(i, _)| i);
                     if let Some(i) = near {
@@ -803,20 +1297,40 @@ fn play(
             ui.colored_label(tcol(g.t_in), format!("{:.0}°", g.t_in)).on_hover_text(tr("Температура в городе"));
             ui.separator();
             for i in 0..4 {
-                swatch(ui, RES_COL[i]);
-                ui.label(RichText::new(format!("{:.0}", g.res[i])).strong()).on_hover_text(tr(RES[i]));
+                res_icon(ui, i);
+                let cap = g.cap(i);
+                let full = g.full(i);
+                // предел показываем, только когда он близок или склады уже есть — иначе строка шумит
+                let txt = if full || g.stores > 0 || g.res[i] > cap * 0.8 {
+                    format!("{:.0}/{}", g.res[i], cap as u32)
+                } else {
+                    format!("{:.0}", g.res[i])
+                };
+                let mut tip = trf("{0}: склад держит до {1}, всё сверх — добыча впустую", &[tr(RES[i]).to_string(), format!("{cap:.0}")]);
+                if full {
+                    tip.push_str(&format!("\n{}", tr("Склад полон: добыча уходит впустую")));
+                }
                 let per_h = match i {
                     0 => g.burn_per_hour(),
                     2 => g.food_per_hour(),
                     _ => 0.0,
                 };
-                if per_h > 0.0 {
-                    let h = g.res[i] / per_h;
-                    if h < 48.0 {
-                        let col = if h < 12.0 { Color32::from_rgb(244, 120, 110) } else { Color32::from_rgb(240, 208, 100) };
-                        ui.label(RichText::new(format!("{h:.0}ч")).size(12.5).color(col)).on_hover_text(tr("Запаса хватит примерно на столько часов"));
-                    }
-                }
+                let hue = if full { STATE_BAD } else { Color32::WHITE };
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(txt).strong().color(hue));
+                        if per_h > 0.0 {
+                            let h = g.res[i] / per_h;
+                            if h < 48.0 {
+                                let col = if h < 12.0 { STATE_BAD } else { STATE_WARN };
+                                ui.label(RichText::new(format!("{h:.0}{}", tr("ч"))).size(FONT_MD).color(col));
+                            }
+                        }
+                    });
+                    meter(ui, 52.0, 4.0, (g.res[i] / cap) as f32, if full { STATE_BAD } else { RES_COL[i] });
+                })
+                .response
+                .on_hover_text(tip);
                 ui.add_space(4.0);
             }
             ui.separator();
@@ -853,17 +1367,24 @@ fn play(
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("{}: {:.0}", tr("Людей"), total)).strong());
             if g.sick >= 1.0 {
-                ui.colored_label(Color32::from_rgb(190, 220, 120), format!("больных {:.0}", g.sick));
+                ui.colored_label(Color32::from_rgb(190, 220, 120), format!("{} {:.0}", tr("больных"), g.sick));
             }
         });
         let snow = crate::world::layer::depth_at(g.hour / 24.0);
         if snow > 0.05 {
             ui.label(small(format!("{} {:.0} {}", tr("Снег"), snow * 100.0, tr("см"))));
         }
-        for (name, v, col) in [(tr("Надежда"), g.hope, Color32::from_rgb(86, 178, 106)), (tr("Недовольство"), g.disc, Color32::from_rgb(200, 84, 72))] {
+        // полосы настроения: значение важно видеть числом, а не только длиной
+        for (name, v, col) in [
+            (tr("Надежда"), g.hope, STATE_GOOD),
+            (tr("Недовольство"), g.disc, STATE_DISCORD),
+        ] {
             ui.horizontal(|ui| {
                 ui.label(small(name));
-                ui.add(egui::ProgressBar::new((v / 100.0) as f32).fill(col).desired_height(8.0).desired_width(ui.available_width()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(format!("{:.0}", v)).size(FONT_MD).color(col));
+                    meter(ui, ui.available_width(), 7.0, (v / 100.0) as f32, col);
+                });
             });
         }
         let warn = if !g.lit {
@@ -889,7 +1410,11 @@ fn play(
                 let names = [tr("Выкл"), tr("Обыч."), tr("Усил."), tr("Макс.")];
                 for l in 0..4 {
                     let burn = sim::HEAT_BURN[l] * (0.5 + total / 90.0);
-                    let tip = format!("{}: +{:.0}°C, {:.1} угля/ч", HEAT_NAMES[l], HEAT_BONUS[l], burn);
+                    let tip = trf("{0}: +{1}°C, {2} угля/ч", &[
+                        HEAT_NAMES[l].to_string(),
+                        format!("{:.0}", HEAT_BONUS[l]),
+                        format!("{:.1}", burn),
+                    ]);
                     if ui.selectable_label(g.heat == l, names[l]).on_hover_text(tip).clicked() {
                         cmds.push(Cmd::Heat(l));
                     }
@@ -900,24 +1425,26 @@ fn play(
             let can = g.can_ignite();
             let b = ui.add_enabled(
                 can,
-                egui::Button::new(RichText::new(format!("Развести огонь · {:.0} дер.", sim::IGNITE_WOOD)).strong())
+                egui::Button::new(RichText::new(trf("Развести огонь · {0} дер.", &[format!("{:.0}", sim::IGNITE_WOOD)])).strong())
                     .fill(Color32::from_rgb(196, 112, 48)),
             );
             if b.clicked() {
                 cmds.push(Cmd::Ignite);
             }
             if !can {
-                ui.label(small(format!("Нужно {:.0} дерева", sim::IGNITE_WOOD)));
+                ui.label(small(trf("Нужно {0} дерева", &[format!("{:.0}", sim::IGNITE_WOOD)])));
             }
         }
     });
 
     // --- справа: рабочие, развитие, законы (по желанию) ---
-    if hud.show_manage {
+    if hud.show_manage && !hud.show_map {
         rects[2] = card(ctx, "manage", Align2::RIGHT_TOP, [10.0, 62.0], |ui| {
-            ui.set_width(250.0);
+            ui.set_width(274.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Рабочие: {} свободно", g.idle())).strong());
+                ui.label(RichText::new(tr("Рабочие")).color(TXT_SOFT));
+                ui.label(RichText::new(g.idle().to_string()).strong().color(if g.idle() == 0 { STATE_WARN } else { TXT_BRIGHT }));
+                ui.label(small(tr("свободно")));
                 if ui.button(tr("Авто")).on_hover_text(tr("Распределить рабочих автоматически")).clicked() {
                     cmds.push(Cmd::Auto);
                 }
@@ -933,8 +1460,9 @@ fn play(
                     if g.count[b] == 0 {
                         continue;
                     }
-                    ui.label(format!("{} ×{}", tr(SHORT[b]), g.count[b]));
-                    ui.label(small(format!("{}/{}", g.work[b], CAP * g.count[b])));
+                    // название — отдельной ячейкой: в vertical() внутри Grid egui переносит
+                    // текст по ширине соседней полоски, и слово рвётся на «Лесопил/ка»
+                    ui.label(RichText::new(format!("{} ×{}", tr(SHORT[b]), g.count[b])).size(FONT_MD));
                     ui.horizontal(|ui| {
                         if ui.small_button("−").on_hover_text(tr("Shift — по 5")).clicked() {
                             cmds.push(Cmd::Assign(b, -step));
@@ -944,19 +1472,22 @@ fn play(
                         }
                     });
                     if b < 5 {
-                        ui.label(small(format!("{:+.1}/ч", g.work[b] as f64 * g.per_worker(b))));
+                        ui.label(small(format!("{:+.1}{}", g.work[b] as f64 * g.per_worker(b), tr("/ч"))));
                     } else {
                         ui.label("");
                     }
+                    // полоска занята по цветам ресурса: видно, какая стройка недобита
+                    let room_slots = (CAP * g.count[b]) as f32;
+                    meter(ui, 52.0, 3.0, g.work[b] as f32 / room_slots, RES_COL[out[b.min(4)]])
+                        .on_hover_text(trf("Рабочих {0}/{1}", &[g.work[b].to_string(), (CAP * g.count[b]).to_string()]));
                     ui.end_row();
-                    let _ = out[b.min(4)];
                 }
             });
             ui.add_space(2.0);
             egui::CollapsingHeader::new(tr("Развитие")).default_open(false).show(ui, |ui| {
                 let c = g.insul_cost();
                 ui.horizontal(|ui| {
-                    ui.label(format!("Утепление {}/8", g.insul));
+                    ui.label(trf("Утепление {0}/8", &[g.insul.to_string()]));
                     if g.insul < 8 && ui.add_enabled(afford(g, c), egui::Button::new(cost_txt(c))).on_hover_text(tr("+4°C и новые участки на уровнях 1, 3, 5")).clicked() {
                         cmds.push(Cmd::Insulate);
                     }
@@ -988,47 +1519,124 @@ fn play(
     }
 
     // --- снизу: постройки ---
+    // Режим карты — модальное окно: ряд построек уезжает под неё, поэтому прячем его,
+    // как и панель «Управление».
+    if !hud.show_map {
     rects[3] = card(ctx, "build", Align2::CENTER_BOTTOM, [0.0, -10.0], |ui| {
         ui.horizontal(|ui| {
             let list = [
                 (Kind::B(0), "Q"), (Kind::B(1), "W"), (Kind::B(2), "E"), (Kind::B(3), "R"),
                 (Kind::B(4), "T"), (Kind::B(5), "Y"), (Kind::Chapel, "U"),
+                (Kind::Store, "I"), (Kind::Barn, "O"),
             ];
             let room = g.used() < g.capacity();
             for (k, key) in list {
+                let built = match k {
+                    Kind::Store => g.stores >= sim::MAX_STORES,
+                    Kind::Barn => g.barns >= sim::MAX_BARNS,
+                    Kind::Chapel => g.chapel >= 3,
+                    _ => false,
+                };
                 let cost = world::kind_cost(g, k);
-                let ok = room && afford(g, cost) && !(k == Kind::Chapel && g.chapel >= 3);
+                let ok = room && afford(g, cost) && !built;
                 let [r, gr, b] = world::kind_rgb(k);
                 let col = if ok { Color32::WHITE } else { Color32::from_rgb(130, 138, 152) };
                 let name = world::kind_name(k);
                 let short = match k {
                     Kind::B(i) => tr(SHORT[i]),
                     Kind::Chapel => tr("Часовня"),
+                    Kind::Store => tr("Склад"),
+                    Kind::Barn => tr("Амбар"),
                 };
-                let text = RichText::new(format!("{short}\n{}", cost_short(cost))).size(13.0).color(col);
+                // кнопка читается за кадр: горячая клавиша, название, и цена своим цветом
+                let hint = if built {
+                    tr("достроено")
+                } else if !room {
+                    tr("нет места")
+                } else if !afford(g, cost) {
+                    tr("не хватает")
+                } else {
+                    ""
+                };
+                let hcol = if hint.is_empty() {
+                    TXT_SOFT
+                } else if built || !room {
+                    TXT_FAINT
+                } else {
+                    STATE_DISCORD
+                };
+                let mut job = egui::text::LayoutJob::default();
+                let fmt = |size: f32, color: Color32| egui::text::TextFormat {
+                    font_id: egui::FontId::proportional(size),
+                    color,
+                    ..Default::default()
+                };
+                job.append(key, 0.0, fmt(10.0, if ok { ACCENT } else { TXT_FAINT }));
+                job.append(" ", 0.0, fmt(12.5, col));
+                job.append(short, 0.0, fmt(12.5, col));
+                job.append("\n", 0.0, fmt(10.0, col));
+                if hint.is_empty() {
+                    let price = cost_short(cost);
+                    job.append(&price, 0.0, fmt(10.0, if ok { TXT_SOFT } else { TXT_FAINT }));
+                } else {
+                    job.append(hint, 0.0, fmt(10.0, hcol));
+                }
                 let resp = ui
                     .add(
-                        egui::Button::new(text)
+                        egui::Button::new(job)
                             .selected(*selected == Some(k))
-                            .stroke(egui::Stroke::new(1.6, Color32::from_rgb(r, gr, b)))
-                            .min_size(egui::vec2(72.0, 40.0)),
+                            .stroke(egui::Stroke::new(if ok { RULE } else { HAIR }, Color32::from_rgb(r, gr, b)))
+                            .min_size(egui::vec2(72.0, 42.0)),
                     );
                 if resp.clicked() {
                     *selected = if *selected == Some(k) { None } else { Some(k) };
                 }
                 let tip = match k {
-                    Kind::B(b) => format!("[{key}] {name}\n{}\nСтоимость: {}", BLD_INFO[b], cost_txt(cost)),
-                    Kind::Chapel => format!("[{key}] {name}\nдаёт надежду\nСтоимость: {}", cost_txt(cost)),
+                    Kind::B(b) => format!("[{key}] {name}\n{}\n{}", tr(BLD_INFO[b]), trf("Стоимость: {0}", &[cost_txt(cost)])),
+                    Kind::Chapel => format!("[{key}] {name}\n{}\n{}", tr("даёт надежду"), trf("Стоимость: {0}", &[cost_txt(cost)])),
+                    Kind::Store => {
+                        let mut tip = format!("[{key}] {name}\n");
+                        for i in 0..4 {
+                            tip.push_str(&trf(
+                                "{0}: до {1} → до {2}",
+                                &[
+                                    tr(RES[i]).to_string(),
+                                    format!("{:.0}", g.cap(i)),
+                                    format!("{:.0}", g.cap(i) + sim::STORE_GAIN[i]),
+                                ],
+                            ));
+                            tip.push('\n');
+                        }
+                        tip.push_str(&format!(
+                            "{}\n{}\n{}",
+                            tr("всё, что не влезет, рабочие добывают впустую"),
+                            trf("построено {0}/{1}", &[g.stores.to_string(), sim::MAX_STORES.to_string()]),
+                            trf("Стоимость: {0}", &[cost_txt(cost)]),
+                        ));
+                        tip
+                    }
+                    Kind::Barn => format!(
+                        "[{key}] {name}\n{}\n{}\n{}",
+                        trf(
+                            "при прорыве налёт уносит {0}% еды, без амбара — {1}%",
+                            &[format!("{:.0}", g.raid_food_share() * 100.0), format!("{:.0}", sim::RAID_FOOD * 100.0)]
+                        ),
+                        trf("построено {0}/{1}", &[g.barns.to_string(), sim::MAX_BARNS.to_string()]),
+                        trf("Стоимость: {0}", &[cost_txt(cost)]),
+                    ),
                 };
                 resp.on_hover_text(tip);
             }
-            ui.separator();
+        });
+        // счётчик участков второй строкой: иначе карточка доезжает до панели разведки
+        ui.horizontal(|ui| {
             ui.label(small(format!("{} {}/{}", tr("Участки"), g.used(), g.capacity())));
-            if !room {
-                ui.colored_label(Color32::from_rgb(240, 214, 100), tr("утеплите город"));
+            if g.used() >= g.capacity() {
+                ui.label(RichText::new(tr("утеплите город")).size(FONT_MD).color(STATE_WARN));
             }
         });
     });
+    }
 
     // --- разведка и карта (правый нижний угол) ---
     scout_card(ctx, g, cmds, hud);
@@ -1039,29 +1647,60 @@ fn play(
     // --- короткое сообщение о событии ---
     let now = ctx.input(|i| i.time);
     if let Some(last) = g.log.last() {
-        if *last != toast.0 {
-            *toast = (last.clone(), now);
+        if last.line() != toast.0 {
+            *toast = (last.line(), now);
         }
-    }
-    if now - toast.1 < 7.0 && !toast.0.is_empty() {
-        let text = toast.0.split("] ").last().unwrap_or(&toast.0).to_string();
-        card(ctx, "toast", Align2::LEFT_BOTTOM, [10.0, -92.0], |ui| {
-            ui.set_max_width(320.0);
-            ui.label(small(text));
-        });
+        // Текст берётся из той же записи, что задала всплывашку: новая запись всегда
+        // перезапускает таймер, поэтому показать старую событие не может.
+        // Тяжесть — по русскому шаблону: на английском интерфейсе беда должна краснеть так же.
+        if now - toast.1 < 7.0 && !hud.show_map {
+            let text = last.text();
+            let col = severity(last.tpl());
+            card(ctx, "toast", Align2::LEFT_BOTTOM, [10.0, -92.0], |ui| {
+                ui.set_max_width(340.0);
+                ui.horizontal(|ui| {
+                    // вертикальная метка цвета беды: сообщение видно боковым зрением
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(3.0, 26.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r, 1.5, col);
+                    ui.label(small(text).color(col));
+                });
+            });
+        }
     }
 
     // --- баннер бури ---
     let (storm, d) = g.storm_info();
-    if storm || d < 1.5 {
-        let (txt, col) = if storm {
-            (format!("БУРЯ · ещё {:.0} ч", d * 24.0), Color32::from_rgb(244, 128, 120))
+    if (storm || d < 1.5) && !hud.show_map {
+        let col = if storm { STATE_BAD } else { STATE_WARN };
+        let hrs = (d * 24.0).round().max(0.0) as i32;
+        let txt = if storm {
+            trf("БУРЯ · ещё {0} ч", &[hrs.to_string()])
         } else {
-            (format!("Буря через {:.0} ч", d * 24.0), Color32::from_rgb(240, 214, 100))
+            trf("Буря через {0} ч", &[hrs.to_string()])
         };
+        // буря из STORMS длится ровно трое суток, значит полосу можно считать назад
+        let frac = if storm { (3.0 - d) / 3.0 } else { 1.0 - d / 1.5 };
         card(ctx, "banner", Align2::CENTER_TOP, [0.0, 58.0], |ui| {
-            ui.set_max_width(360.0);
-            ui.label(RichText::new(txt).size(16.0).strong().color(col));
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(egui::vec2(30.0, 26.0), egui::Sense::hover());
+                let p = ui.painter();
+                let soft = Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 34);
+                p.rect_filled(r, CHIP_R * 2.0, soft);
+                p.rect_stroke(r, CHIP_R * 2.0, egui::Stroke::new(HAIR, col), egui::StrokeKind::Inside);
+                // косые штрихи ходят по плашке: ветер не стоит на месте
+                let shift = (now * 26.0 % 22.0) as f32;
+                for s in 0..3 {
+                    let x = r.min.x + 3.0 + (s as f32 * 7.4 + shift) % 22.0;
+                    p.line_segment(
+                        [egui::pos2(x + 3.0, r.min.y + 4.0), egui::pos2(x - 3.0, r.max.y - 4.0)],
+                        egui::Stroke::new(RULE, col),
+                    );
+                }
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(txt).size(15.0).strong().color(col));
+                    meter(ui, 150.0, 4.0, frac.clamp(0.0, 1.0) as f32, col);
+                });
+            });
         });
     }
 
@@ -1069,12 +1708,28 @@ fn play(
     if let (Some(i), Some(p)) = (hud.hover, ctx.input(|i| i.pointer.hover_pos())) {
         let ring = world::plot_ring(i);
         let text = if !world::ring_unlocked(g, ring) {
-            format!("Участок закрыт: нужно утепление {} ур.", sim::RINGS[ring].1)
+            trf("Участок закрыт: нужно утепление {0} ур.", &[sim::RINGS[ring].1.to_string()])
         } else {
             match plots.slots[i] {
                 None => tr("Свободный участок").to_string(),
-                Some(Kind::Chapel) => format!("Часовня ×{}: даёт надежду", g.chapel),
-                Some(Kind::B(b)) => format!("{} ×{}\nРабочих {}/{}", sim::BLD[b], g.count[b], g.work[b], CAP * g.count[b]),
+                Some(Kind::Chapel) => trf("Часовня ×{0}: даёт надежду", &[g.chapel.to_string()]),
+                Some(Kind::Store) => {
+                    let caps = (0..4)
+                        .map(|i| format!("{} {:.0}/{:.0}", tr(RES[i]), g.res[i], g.cap(i)))
+                        .collect::<Vec<_>>()
+                        .join("  ");
+                    format!("{}\n{caps}", trf("Склад ×{0}: предел запаса", &[g.stores.to_string()]))
+                }
+                Some(Kind::Barn) => trf(
+                    "Амбар ×{0}: при прорыве уходит {1}% еды, а не {2}%",
+                    &[
+                        g.barns.to_string(),
+                        format!("{:.0}", g.raid_food_share() * 100.0),
+                        format!("{:.0}", sim::RAID_FOOD * 100.0),
+                    ],
+                ),
+                Some(Kind::B(b)) => format!("{} ×{}\n{}", tr(sim::BLD[b]), g.count[b],
+                    trf("Рабочих {0}/{1}", &[g.work[b].to_string(), (CAP * g.count[b]).to_string()])),
             }
         };
         egui::Area::new(egui::Id::new("tip")).fixed_pos(p + egui::vec2(16.0, 16.0)).interactable(false).order(egui::Order::Tooltip).show(ctx, |ui| {
@@ -1090,11 +1745,23 @@ fn play(
             frame().inner_margin(egui::Margin::symmetric(30, 22)).show(ui, |ui| {
                 ui.vertical_centered(|ui| {
                     match &g.state {
-                        sim::State::Won => ui.label(RichText::new(format!("Буря позади. Выжили {:.0} человек.", total)).size(22.0).strong()),
-                        sim::State::Lost(why) => ui.label(RichText::new(why.as_str()).size(22.0).strong().color(Color32::from_rgb(244, 128, 120))),
-                        sim::State::Play => ui.label(""),
+                        sim::State::Won => {
+                            ui.label(RichText::new(tr("Буря позади")).size(FONT_XL).strong().color(STATE_GOOD));
+                            ui.label(RichText::new(trf("Выжили {0} человек", &[total.round().to_string()]))
+                                .size(FONT_LG).color(TXT_BRIGHT));
+                        }
+                        sim::State::Lost(why) => {
+                            // Причина приходит от хоста по-русски — переводим уже на экране.
+                            ui.label(RichText::new(i18n::trs(why)).size(FONT_XL).strong().color(STATE_BAD));
+                        }
+                        sim::State::Play => {}
                     };
-                    ui.label(small(format!("Дней: {} · погибло: {:.0}", g.day(), g.dead)));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        end_stat(ui, tr("Дней"), &g.day().to_string());
+                        end_stat(ui, tr("погибло"), &format!("{:.0}", g.dead));
+                        end_stat(ui, tr("Людей"), &format!("{:.0}", total));
+                    });
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if !client && ui.button(tr("Новая игра")).clicked() {

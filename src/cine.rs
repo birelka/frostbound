@@ -147,6 +147,8 @@ pub fn watch(
             let text = match k {
                 Kind::B(b) => tr(BLD_INFO[b]),
                 Kind::Chapel => tr("Люди чуть увереннее смотрят вперёд"),
+                Kind::Store => tr("Добываемое теперь где-то помещается"),
+                Kind::Barn => tr("Зерно под замком: налёт унесёт меньше"),
             };
             let yaw = if i % 2 == 0 { 0.55 } else { -0.55 };
             scene = Some(shot(&format!("{}{}", tr("Построено: "), kind_name(k)), text, plot_pos(i), yaw, 0.36, 27.0, 2.4));
