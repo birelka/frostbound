@@ -21,6 +21,8 @@
 (не синтез): [frostbound-trailer-en.mp4](https://github.com/birelka/frostbound/releases/download/v0.3.0-beta/frostbound-trailer-en.mp4).
 Те же реплики отдельным файлом — [frostbound-subs-en.srt](https://github.com/birelka/frostbound/releases/download/v0.3.0-beta/frostbound-subs-en.srt).
 
+Живой журнал следующего обновления v0.5.0 — [DEVLOG.md](DEVLOG.md): что уже влито в `main` и что строится сейчас.
+
 ![день](screenshots/day.png)
 
 | | | |
