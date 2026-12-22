@@ -5,6 +5,7 @@ mod net;
 mod settings;
 mod world;
 
+use bevy::app::AppExit;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::prelude::*;
@@ -23,6 +24,8 @@ pub enum Screen {
     Play,
     /// Окно настроек поверх того экрана, откуда его открыли.
     Settings,
+    /// Пауза по ESC: оверлей с кнопками, включая выход из игры.
+    Pause,
 }
 
 #[derive(Resource)]
@@ -76,17 +79,23 @@ pub struct Hud {
     pub copied: Option<usize>,
     /// Счётчик нажатий «Проверить звук»: сигнал уходит в очередь, когда число меняется.
     pub test_sound: u32,
+    /// «Выйти из игры» из меню паузы: отдельная система шлёт `AppExit`.
+    pub quit: bool,
 }
 impl Hud {
     fn new(autoplay: bool) -> Self {
         let intro = std::env::var("FB_INTRO").is_ok();
         // FB_SETTINGS="4" — сразу открыть окно настроек на этой вкладке (для кадров интерфейса).
         let settings_at = std::env::var("FB_SETTINGS").ok().map(|v| v.trim().parse::<usize>().unwrap_or(0).min(4));
+        // FB_PAUSE — сразу меню паузы (для кадра интерфейса ESC).
+        let pause = std::env::var("FB_PAUSE").is_ok();
         let mut h = Hud {
             screen: if intro {
                 Screen::Cine
             } else if settings_at.is_some() {
                 Screen::Settings
+            } else if pause {
+                Screen::Pause
             } else if autoplay {
                 Screen::Play
             } else {
@@ -123,6 +132,7 @@ impl Hud {
             settings_from: Screen::Menu,
             copied: None,
             test_sound: 0,
+            quit: false,
         };
         // FB_CAM="yaw,pitch,dist,tx,tz" — стартовый ракурс для съёмки кадров
         if let Ok(cam) = std::env::var("FB_CAM") {
@@ -441,8 +451,16 @@ fn main() {
         )
         .add_systems(Update, settings::apply)
         .add_systems(Update, window_title)
+        .add_systems(Update, exit_game)
         .add_systems(EguiPrimaryContextPass, hud::ui_system)
         .run();
+}
+
+/// «Выйти из игры» из меню паузы: `AppExit` уходит сообщением (tuple-лимит в `ui_system` уже выбран).
+fn exit_game(hud: Res<Hud>, mut exit: MessageWriter<AppExit>) {
+    if hud.quit {
+        exit.write(AppExit::Success);
+    }
 }
 
 /// Заголовок окна ставится один раз при старте, а язык в настройках переключается на лету.
@@ -612,6 +630,9 @@ fn input(
             hud.screen = Screen::Settings;
         }
     }
+    if hud.screen == Screen::Pause && keys.just_pressed(KeyCode::Escape) {
+        hud.screen = Screen::Play;
+    }
     if hud.screen != Screen::Play {
         return;
     }
@@ -651,10 +672,13 @@ fn input(
         hud.show_stats = !hud.show_stats;
     }
     if keys.just_pressed(KeyCode::Escape) {
+        // сначала закрываем то, что открыто поверх мира; только потом — меню паузы
         if hud.show_map {
             hud.show_map = false;
-        } else {
+        } else if hud.selected.is_some() {
             hud.selected = None;
+        } else {
+            hud.screen = Screen::Pause;
         }
     }
     let Some(p) = win.cursor_position() else { return };

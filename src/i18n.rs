@@ -512,4 +512,9 @@ static TABLE: &[(&str, &str, &str, &str)] = &[
     ("Не удалось подключиться: {0}", "Could not connect: {0}", "Verbindung fehlgeschlagen: {0}", "Не вдалося підключитися: {0}"),
     ("В игре {0}. Кто-то ещё может подключиться. Ваш адрес: {1}:{2}", "{0} in the game. Someone else can still join. Your address: {1}:{2}", "{0} im Spiel. Weitere können noch beitreten. Eure Adresse: {1}:{2}", "{0} у грі. Хтось ще може підключитися. Ваша адреса: {1}:{2}"),
     ("Ожидаем друзей… Ваш адрес: {0}:{1}", "Waiting for friends… Your address: {0}:{1}", "Warten auf Freunde… Eure Adresse: {0}:{1}", "Очікуємо на друзів… Ваша адреса: {0}:{1}"),
+    // --- меню паузы (ESC) ---
+    ("Пауза", "Paused", "Pause", "Пауза"),
+    ("Выйти в меню", "Quit to menu", "Zum Hauptmenü", "Вийти в меню"),
+    ("Выйти из игры", "Quit game", "Spiel beenden", "Вийти з гри"),
+    ("Esc — продолжить", "Esc to resume", "Esc — fortsetzen", "Esc — продовжити"),
 ];

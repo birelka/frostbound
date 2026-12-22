@@ -58,6 +58,7 @@ enum Action {
     Join,
     NetBack,
     Settings,
+    Quit,
 }
 
 fn setup_style(ctx: &egui::Context) {
@@ -403,6 +404,11 @@ pub fn ui_system(
             settings(&ctx, &mut hud, &mut conf);
             hud.over_ui = true;
         }
+        Screen::Pause => {
+            hud.free = ctx.viewport_rect();
+            pause_menu(&ctx, &mut action);
+            hud.over_ui = true;
+        }
         Screen::Play => {
             hud.free = ctx.viewport_rect();
             if hud.clean {
@@ -493,6 +499,10 @@ pub fn ui_system(
             hud.copied = None;
             hud.screen = Screen::Settings;
         }
+        Action::Quit => {
+            net.stop();
+            hud.quit = true;
+        }
         Action::None => {}
     }
     Ok(())
@@ -531,6 +541,33 @@ fn slots(ui: &mut egui::Ui, net: &Net) {
             ui.label(RichText::new(format!("{who} · {}", state)).size(14.0).color(if here || net.peer(s).on { Color32::WHITE } else { Color32::from_rgb(150, 162, 178) }));
         });
     }
+}
+
+/// Меню паузы: открывается по ESC. Мир уже замер — симуляция не идёт вне `Screen::Play`.
+fn pause_menu(ctx: &egui::Context, action: &mut Action) {
+    egui::Area::new(egui::Id::new("pause")).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        frame().inner_margin(egui::Margin::symmetric(30, 24)).show(ui, |ui| {
+            ui.set_width(300.0);
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new(tr("Пауза")).size(30.0).strong().color(TXT_BRIGHT));
+                ui.add_space(10.0);
+                if big_button(ui, tr("Продолжить"), true) {
+                    *action = Action::Resume;
+                }
+                if big_button(ui, tr("Настройки"), false) {
+                    *action = Action::Settings;
+                }
+                if big_button(ui, tr("Выйти в меню"), false) {
+                    *action = Action::Menu;
+                }
+                if big_button(ui, tr("Выйти из игры"), false) {
+                    *action = Action::Quit;
+                }
+                ui.add_space(6.0);
+                ui.label(small(tr("Esc — продолжить")));
+            });
+        });
+    });
 }
 
 fn menu(ctx: &egui::Context, action: &mut Action, can_continue: bool, hud: &mut Hud, net: &mut Net) {
