@@ -128,6 +128,7 @@ pub fn jobs(
                 if job.prog >= 3.2 {
                     let got = nodes::fell(&mut commands, &mut blocks, &mut nodes, id, &art);
                     s.game.res[1] += got;
+                    s.game.gains.push((1, got));
                     s.game
                         .note("Срублено дерево: +{0} дерева", &[got.round().to_string()]);
                     c.chopping = false;
@@ -140,6 +141,7 @@ pub fn jobs(
                     job.prog = 0.0;
                     let empty = nodes::dig(&mut commands, &mut blocks, &mut nodes, id, 3.0);
                     s.game.res[3] += 3.0;
+                    s.game.gains.push((3, 3.0));
                     if empty {
                         s.game.note("Жила выбита подчистую", &[]);
                         commands.entity(e).remove::<Job>();
@@ -151,6 +153,7 @@ pub fn jobs(
                 if job.prog >= 5.0 {
                     let got = 4.0 + rng.range(0.0, 7.0) as f64;
                     s.game.res[2] += got;
+                    s.game.gains.push((2, got));
                     s.game.hope = (s.game.hope + 0.7).min(100.0);
                     s.game
                         .note("Разведка принесла еду: +{0}", &[got.round().to_string()]);
@@ -162,9 +165,67 @@ pub fn jobs(
     }
 }
 
+/// Замах рабочего: корпус раскачивается, пока prog растёт у цели. Система идёт после `jobs`
+/// и дописывает поворот корпуса поверх кивка folk; на паузе не работает, чтобы не копить наклон.
+pub fn swing(
+    s: Res<Sess>,
+    hud: Res<crate::Hud>,
+    mut bodies: Query<&mut Transform>,
+    q: Query<(&Citizen, &Job)>,
+) {
+    if hud.screen == crate::Screen::Play && s.speed == 0 {
+        return;
+    }
+    for (c, job) in q.iter() {
+        // рубку анимирует удар руки и тряска дерева — корпус здесь не трогаем
+        if job.prog <= 0.0 || matches!(job.kind, JobKind::Chop(_)) {
+            continue;
+        }
+        if let Ok(mut bt) = bodies.get_mut(c.body) {
+            bt.rotation *= Quat::from_rotation_x((job.prog * 7.0).sin() * 0.5);
+        }
+    }
+}
+
 /// Снять приказ с одного жителя.
 pub fn release(commands: &mut Commands, ent: Entity) {
     commands.entity(ent).remove::<Job>();
+}
+
+/// FB_WORK="0|1|2" — хук съёмки: первому жителю сразу выдать приказ, телепортировать к цели
+/// и навести камеру, чтобы один кадр показал замах и попап прихода.
+pub fn dev_work(
+    mut done: Local<bool>,
+    mut hud: ResMut<crate::Hud>,
+    mut q: Query<(Entity, &mut Transform, &mut Citizen), (With<Citizen>, Without<Job>)>,
+    mut commands: Commands,
+    nodes: Res<Nodes>,
+    mut rng: ResMut<Rng>,
+) {
+    if *done {
+        return;
+    }
+    let Ok(kind) = std::env::var("FB_WORK").map(|v| v.trim().parse::<u8>().unwrap_or(1)) else {
+        return;
+    };
+    let Some((e, mut tr, _)) = q.iter_mut().next() else {
+        return;
+    };
+    let Some(job) = pick(&nodes, Vec2::new(tr.translation.x, tr.translation.z), kind, &mut rng) else {
+        *done = true;
+        return;
+    };
+    let Some(dst) = head_to(job.kind, &nodes) else {
+        *done = true;
+        return;
+    };
+    tr.translation.x = dst.x;
+    tr.translation.z = dst.y;
+    commands.entity(e).insert(job);
+    hud.target = dst;
+    hud.dist = 34.0;
+    hud.pitch = 0.95;
+    *done = true;
 }
 
 /// Выбранный мышью житель.

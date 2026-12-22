@@ -247,6 +247,8 @@ pub struct Game {
     pub ticks: u64,
     pub hour: f64,
     pub res: [f64; 5],
+    /// Разовые приходы ресурсов (тик, экспедиция) — съедаются попапом «+N» над верхней панелью.
+    pub gains: Vec<(usize, f64)>,
     pub healthy: f64,
     pub sick: f64,
     pub dead: f64,
@@ -362,6 +364,7 @@ impl Game {
             ticks: 0,
             hour: 0.0,
             res: [0.0, 35.0, 25.0, 0.0, 0.0],
+            gains: Vec::new(),
             healthy: 2.0,
             sick: 0.0,
             dead: 0.0,
@@ -642,6 +645,11 @@ impl Game {
             let before = self.res[k];
             spill |= self.put(k, l.loot[k] as f64);
             got[k] = self.res[k] - before;
+        }
+        for k in 0..RES.len() {
+            if got[k] > 0.05 {
+                self.gains.push((k, got[k]));
+            }
         }
         self.spill |= spill;
         self.note(
