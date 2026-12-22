@@ -1,0 +1,25 @@
+{
+  "display": {
+    "icon": {
+      "item": "minecraft:compass"
+    },
+    "title": {
+      "text": "Day 3: Beyond the Firelight"
+    },
+    "description": {
+      "text": "The settlement is stable enough to begin scouting."
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "day_reached": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "rewards": {
+    "function": "frostbound:rewards/day_3"
+  }
+}

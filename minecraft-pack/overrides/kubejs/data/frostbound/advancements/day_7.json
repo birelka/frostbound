@@ -1,0 +1,25 @@
+{
+  "display": {
+    "icon": {
+      "item": "minecraft:amethyst_shard"
+    },
+    "title": {
+      "text": "Day 7: First Blizzard"
+    },
+    "description": {
+      "text": "Endure the first week and recover a Permafrost Shard."
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "day_reached": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "rewards": {
+    "function": "frostbound:rewards/day_7"
+  }
+}

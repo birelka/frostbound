@@ -1,0 +1,25 @@
+{
+  "display": {
+    "icon": {
+      "item": "minecraft:heart_of_the_sea"
+    },
+    "title": {
+      "text": "Day 21: Stormglass"
+    },
+    "description": {
+      "text": "A new tier becomes possible after three weeks of winter."
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "day_reached": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "rewards": {
+    "function": "frostbound:rewards/day_21"
+  }
+}

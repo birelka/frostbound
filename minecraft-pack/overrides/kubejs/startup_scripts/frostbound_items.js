@@ -1,0 +1,11 @@
+StartupEvents.registry('item', event => {
+  event.create('frost_core').texture('minecraft:item/echo_shard')
+  event.create('survey_permit').texture('minecraft:item/map')
+  event.create('permafrost_shard').texture('minecraft:item/amethyst_shard')
+  event.create('aurora_core').texture('minecraft:item/prismarine_crystals')
+  event.create('stormglass').texture('minecraft:item/heart_of_the_sea')
+  event.create('frozen_heart').texture('minecraft:item/blue_ice')
+  event.create('ember_heart').texture('minecraft:item/blaze_rod')
+  event.create('last_hearth_core').texture('minecraft:item:nether_star')
+  event.create('netherite_core').texture('minecraft:item/netherite_ingot')
+})

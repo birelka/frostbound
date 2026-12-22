@@ -1,0 +1,13 @@
+{
+  "advancements.frostbound.start.title": "The Last Hearth",
+  "advancements.frostbound.start.description": "Your first supplies arrive. Build a home around the fire.",
+  "item.kubejs.frost_core": "Frost Core",
+  "item.kubejs.survey_permit": "Survey Permit",
+  "item.kubejs.permafrost_shard": "Permafrost Shard",
+  "item.kubejs.aurora_core": "Aurora Core",
+  "item.kubejs.stormglass": "Stormglass",
+  "item.kubejs.frozen_heart": "Frozen Heart",
+  "item.kubejs.ember_heart": "Ember Heart",
+  "item.kubejs.last_hearth_core": "Last Hearth Core",
+  "item.kubejs.netherite_core": "Dragonforged Core"
+}

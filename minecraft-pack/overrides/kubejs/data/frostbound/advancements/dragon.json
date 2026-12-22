@@ -1,0 +1,25 @@
+{
+  "display": {
+    "icon": {
+      "item": "minecraft:dragon_egg"
+    },
+    "title": {
+      "text": "The Dragonforged Furnace"
+    },
+    "description": {
+      "text": "Defeat the Ender Dragon to earn the final furnace core."
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "dragon_defeated": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "rewards": {
+    "function": "frostbound:rewards/dragon"
+  }
+}
