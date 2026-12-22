@@ -406,6 +406,7 @@ fn main() {
             Update,
             (
                 world::window_lights,
+                world::update_undead.after(world::window_lights).after(run_sim),
                 world::update_peer,
                 world::obstacles.after(world::reconcile),
                 world::chores::jobs.after(world::citizens),

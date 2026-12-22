@@ -11,11 +11,12 @@ use frostbound::sim::{self, BLD_INFO, CAP, Cmd, Game, HEAT_BONUS, HEAT_NAMES, RE
 use egui::{Align2, Color32, RichText};
 
 const SHORT: [&str; 6] = ["Шахта", "Лесопилка", "Охотники", "Теплица", "Мастерская", "Медпункт"];
-const RES_COL: [Color32; 4] = [
+const RES_COL: [Color32; 5] = [
     Color32::from_rgb(160, 166, 182),
     Color32::from_rgb(204, 150, 98),
     Color32::from_rgb(128, 208, 128),
     Color32::from_rgb(130, 176, 228),
+    Color32::from_rgb(176, 166, 150),
 ];
 const ACCENT: Color32 = Color32::from_rgb(255, 190, 110);
 
@@ -103,11 +104,12 @@ fn card(ctx: &egui::Context, id: &str, anchor: Align2, off: [f32; 2], add: impl 
 }
 
 /// Светлый тон того же ресурса — для грани/блика на значке.
-const RES_HI: [Color32; 4] = [
+const RES_HI: [Color32; 5] = [
     Color32::from_rgb(214, 220, 236),
     Color32::from_rgb(240, 192, 138),
     Color32::from_rgb(184, 242, 184),
     Color32::from_rgb(196, 230, 255),
+    Color32::from_rgb(224, 214, 194),
 ];
 
 const INK: Color32 = Color32::from_rgb(8, 12, 20);
@@ -161,7 +163,7 @@ fn res_icon(ui: &mut egui::Ui, i: usize) {
                 egui::pos2(x + 11.2, y + 4.8),
             ], hi);
         }
-        _ => {
+        3 => {
             // сталь: слиток с гранёной шапкой
             poly(vec![
                 egui::pos2(x + 1.6, y + 11.8),
@@ -174,6 +176,23 @@ fn res_icon(ui: &mut egui::Ui, i: usize) {
                 egui::pos2(x + 10.2, y + 6.0),
                 egui::pos2(x + 8.8, y + 2.6),
                 egui::pos2(x + 5.2, y + 2.6),
+            ], hi);
+        }
+        _ => {
+            // камень: две неровные глыбы
+            poly(vec![
+                egui::pos2(x + 1.6, y + 10.8),
+                egui::pos2(x + 3.2, y + 4.4),
+                egui::pos2(x + 7.0, y + 2.2),
+                egui::pos2(x + 12.2, y + 5.2),
+                egui::pos2(x + 11.0, y + 11.8),
+                egui::pos2(x + 5.0, y + 12.2),
+            ], col);
+            poly(vec![
+                egui::pos2(x + 3.2, y + 4.4),
+                egui::pos2(x + 7.0, y + 2.2),
+                egui::pos2(x + 8.4, y + 6.8),
+                egui::pos2(x + 4.4, y + 8.2),
             ], hi);
         }
     }
@@ -1236,7 +1255,7 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
             if let (Some(i), Some(m)) = (hover, mpos) {
                 let l = &sim::LOCS[i];
                 let w = 236.0f32;
-                let hgt = if g.loc_known(i) { 116.0 } else { 46.0 };
+                let hgt = if g.loc_known(i) { 148.0 } else { 46.0 };
                 let mut q = egui::Rect::from_min_size(m + egui::vec2(16.0, 12.0), egui::vec2(w, hgt));
                 if q.max.x > rect.max.x - 4.0 {
                     q = q.translate(egui::vec2(-(w + 32.0), 0.0));
@@ -1259,7 +1278,7 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                         if l.danger == 0 { Color32::from_rgb(150, 200, 160) } else { Color32::from_rgb(236, 140, 120) });
                     y += 19.0;
                     let mx = l.loot.iter().fold(1.0f32, |a, &v| a.max(v));
-                    for r in 0..4 {
+                    for r in 0..RES.len() {
                         let v = l.loot[r];
                         let bw = (w - 20.0) * 0.62;
                         p.text(egui::pos2(q.min.x + 10.0, y - 1.0), Align2::LEFT_TOP, tr(sim::RES[r]), egui::FontId::proportional(10.0), Color32::from_rgb(150, 166, 190));
@@ -1335,7 +1354,7 @@ fn play(
             ui.label(small("→"));
             ui.colored_label(tcol(g.t_in), format!("{:.0}°", g.t_in)).on_hover_text(tr("Температура в городе"));
             ui.separator();
-            for i in 0..4 {
+            for i in 0..RES.len() {
                 res_icon(ui, i);
                 let cap = g.cap(i);
                 let full = g.full(i);
@@ -1635,7 +1654,7 @@ fn play(
                     Kind::Chapel => format!("[{key}] {name}\n{}\n{}", tr("даёт надежду"), trf("Стоимость: {0}", &[cost_txt(cost)])),
                     Kind::Store => {
                         let mut tip = format!("[{key}] {name}\n");
-                        for i in 0..4 {
+                        for i in 0..RES.len() {
                             tip.push_str(&trf(
                                 "{0}: до {1} → до {2}",
                                 &[
@@ -1767,7 +1786,7 @@ fn play(
                 None => tr("Свободный участок").to_string(),
                 Some(Kind::Chapel) => trf("Часовня ×{0} · ур. {1}: даёт надежду", &[g.chapel.to_string(), g.lvl[6].to_string()]),
                 Some(Kind::Store) => {
-                    let caps = (0..4)
+                    let caps = (0..RES.len())
                         .map(|i| format!("{} {:.0}/{:.0}", tr(RES[i]), g.res[i], g.cap(i)))
                         .collect::<Vec<_>>()
                         .join("  ");

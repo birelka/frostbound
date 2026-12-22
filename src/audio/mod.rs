@@ -415,7 +415,7 @@ pub fn bridge(
         seen.dead = g.dead;
         seen.hope = g.hope;
         seen.sick = g.sick;
-        seen.res = g.res;
+        seen.res = [g.res[0], g.res[1], g.res[2], g.res[3]];
         seen.used = g.used();
         seen.walls = g.walls;
         seen.arms = g.arms;

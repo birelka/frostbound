@@ -415,6 +415,27 @@ pub fn star_mesh(rng: &mut Rng) -> Mesh {
     b.build()
 }
 
+fn cloud_mesh(ico: &Mesh, variant: usize) -> Mesh {
+    let mut b = MeshBuf::new();
+    b.add(
+        ico,
+        Transform::from_xyz(0.0, 0.0, 0.0).with_scale(Vec3::new(42.0, 13.0, 28.0)),
+        Color::WHITE,
+    );
+    for k in 0..5 {
+        let a = TAU * k as f32 / 5.0 + variant as f32 * 0.37;
+        let r = 9.0 + ((variant * 11 + k * 7) % 10) as f32;
+        let s = 17.0 + ((variant * 13 + k * 9) % 11) as f32;
+        b.add(
+            ico,
+            Transform::from_xyz(a.cos() * r, 3.0 + (k % 2) as f32 * 2.0, a.sin() * r)
+                .with_scale(Vec3::new(s, s * 0.62, s * 0.8)),
+            Color::WHITE,
+        );
+    }
+    b.build()
+}
+
 // ---------- компоненты ----------
 #[derive(Component)]
 pub struct Flake {
@@ -433,6 +454,13 @@ pub struct Celestial(pub bool);
 pub struct Sun;
 #[derive(Component)]
 pub struct Billboard;
+#[derive(Component)]
+pub struct Cloud {
+    origin: Vec3,
+    phase: f32,
+    scale: f32,
+    drift: f32,
+}
 
 pub fn spawn_sky(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, rng: &mut Rng) {
     let sky_mat = materials.add(StandardMaterial {
@@ -488,6 +516,39 @@ pub fn spawn_sky(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: 
             bevy::light::NotShadowCaster,
             Celestial(sun),
             Billboard,
+        ));
+    }
+
+    let ico = sphere_mesh(20);
+    let cloud_meshes: Vec<Handle<Mesh>> = (0..4).map(|v| meshes.add(cloud_mesh(&ico, v))).collect();
+    for i in 0..24 {
+        let a = TAU * i as f32 / 24.0;
+        let radius = 470.0 + ((i * 37) % 120) as f32;
+        let origin = Vec3::new(
+            a.cos() * radius,
+            76.0 + ((i * 29) % 24) as f32,
+            a.sin() * radius,
+        );
+        let scale = 0.72 + (i % 5) as f32 * 0.08;
+        let mat = materials.add(StandardMaterial {
+            base_color: c(218, 228, 242),
+            unlit: true,
+            fog_enabled: false,
+            cull_mode: None,
+            ..default()
+        });
+        commands.spawn((
+            Mesh3d(cloud_meshes[i % cloud_meshes.len()].clone()),
+            MeshMaterial3d(mat),
+            Transform::from_translation(origin).with_scale(Vec3::splat(scale)),
+            bevy::light::NotShadowCaster,
+            bevy::light::NotShadowReceiver,
+            Cloud {
+                origin,
+                phase: i as f32 * 1.71,
+                scale,
+                drift: 8.0 + (i % 4) as f32 * 3.0,
+            },
         ));
     }
 }
@@ -725,19 +786,30 @@ pub fn snow(time: Res<Time>, s: Res<Sess>, hud: Res<Hud>, mut q: Query<(&mut Fla
     }
 }
 
+fn storm_flash(hour: f64) -> f32 {
+    let slot = (hour / 2.0).floor() as u64;
+    let mut seed = slot.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    seed ^= seed >> 29;
+    if seed % 7 != 0 {
+        return 0.0;
+    }
+    (1.0 - ((hour.rem_euclid(2.0) - 0.22).abs() / 0.045)).clamp(0.0, 1.0) as f32
+}
+
 /// Солнце, луна, ambient, туман и небо по игровому часу и буре.
 pub fn sky_light(
     s: Res<Sess>,
-    mut sun_q: Query<&mut Transform, (With<Sun>, Without<Celestial>)>,
+    mut sun_q: Query<&mut Transform, (With<Sun>, Without<Celestial>, Without<Cloud>)>,
     mut light: Query<&mut DirectionalLight, With<Sun>>,
     mut amb: Query<&mut AmbientLight, With<Camera3d>>,
     mut fog: Query<&mut DistanceFog, With<Camera3d>>,
     mut clear: ResMut<ClearColor>,
-    mut sky: Query<&mut MeshMaterial3d<StandardMaterial>, With<Sky>>,
-    mut stars: Query<&mut MeshMaterial3d<StandardMaterial>, (With<Stars>, Without<Sky>)>,
-    mut celest: Query<(&Celestial, &mut Transform, &mut MeshMaterial3d<StandardMaterial>), (Without<Sky>, Without<Stars>, Without<Sun>)>,
+    mut sky: Query<&mut MeshMaterial3d<StandardMaterial>, (With<Sky>, Without<Cloud>)>,
+    mut stars: Query<&mut MeshMaterial3d<StandardMaterial>, (With<Stars>, Without<Sky>, Without<Cloud>)>,
+    mut celest: Query<(&Celestial, &mut Transform, &mut MeshMaterial3d<StandardMaterial>), (Without<Sky>, Without<Stars>, Without<Sun>, Without<Cloud>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    cam: Query<&Transform, (With<Camera3d>, Without<Sun>, Without<Celestial>)>,
+    cam: Query<&Transform, (With<Camera3d>, Without<Sun>, Without<Celestial>, Without<Cloud>)>,
+    mut clouds: Query<(&Cloud, &mut Transform, &MeshMaterial3d<StandardMaterial>), (With<Cloud>, Without<Camera3d>)>,
 ) {
     let g = &s.game;
     let h = (g.hour % 24.0) as f32;
@@ -746,6 +818,7 @@ pub fn sky_light(
     let day = (elev * 2.4).clamp(0.0, 1.0);
     let dusk = ((elev.abs() * 5.0).clamp(0.0, 1.0) - 1.0).abs() * (1.0 - day);
     let ramp = sim::storm_ramp(g.hour / 24.0) as f32;
+    let flash = storm_flash(g.hour) * ramp;
     let sun_dir = Vec3::new(ang.cos(), elev * 0.85, -0.45).normalize_or_zero();
 
     if let Ok(mut tr) = sun_q.single_mut() {
@@ -758,7 +831,7 @@ pub fn sky_light(
         l.color = if day > 0.02 { noon.mix(&warm, (dusk * 1.25).min(1.0)) } else { moon };
         // сумерки дают свет сами по себе: солнце у горизонта не освещает верхние грани,
         // и без этой добавки рассвет и закат выглядят как глубокая ночь
-        l.illuminance = 130.0 + (day + dusk * 0.7).min(1.0) * 2100.0 * (1.0 - ramp * 0.5);
+        l.illuminance = 130.0 + (day + dusk * 0.7).min(1.0) * 2100.0 * (1.0 - ramp * 0.5) + flash * 24_000.0;
     }
     let night_amb = c(52, 74, 124);
     let day_amb = c(158, 182, 222);
@@ -777,6 +850,18 @@ pub fn sky_light(
         f.falloff = FogFalloff::ExponentialSquared { density: 0.0042 + ramp * 0.0038 };
     }
     clear.0 = fog_col;
+
+    let cloud_day = c(78, 91, 116).mix(&c(235, 242, 250), day);
+    let cloud_storm = cloud_day.mix(&c(42, 52, 70), ramp * 0.92).mix(&Color::WHITE, flash * 0.9);
+    for (cloud, mut tr, material) in &mut clouds {
+        let wind = g.hour as f32 * 0.045 + cloud.phase;
+        tr.translation = cloud.origin
+            + Vec3::new(wind.sin() * cloud.drift * ramp, -ramp * 14.0, (wind * 0.7).cos() * cloud.drift * 0.45 * ramp);
+        tr.scale = Vec3::splat(cloud.scale);
+        if let Some(mut mat) = materials.get_mut(&material.0) {
+            mat.base_color = cloud_storm;
+        }
+    }
 
     if let Ok(m) = sky.single_mut() {
         if let Some(mut mat) = materials.get_mut(&m.0) {

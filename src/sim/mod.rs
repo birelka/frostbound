@@ -8,7 +8,7 @@ pub use locs::*;
 pub const DT: f64 = 0.1; // игровых часов за тик
 pub const TICKS_PER_DAY: u64 = 240;
 pub const WIN_DAY: f64 = 60.0;
-pub const RES: [&str; 4] = ["Уголь", "Дерево", "Еда", "Сталь"];
+pub const RES: [&str; 5] = ["Уголь", "Дерево", "Еда", "Сталь", "Камни"];
 pub const BLD: [&str; 6] = ["Угольная шахта", "Лесопилка", "Охотники", "Теплица", "Мастерская", "Медпункт"];
 pub const BLD_INFO: [&str; 6] = [
     "уголь для генератора",
@@ -37,9 +37,9 @@ pub const RAID_FOOD: f64 = 0.15;
 /// Каждый амбар снимает часть этой доли.
 pub const BARN_RAID_RELIEF: f64 = 0.035;
 /// Предел запаса без единого склада: порядок двух дней жизни города в начале и меньше суток угля в конце.
-pub const BASE_CAP: [f64; 4] = [500.0, 600.0, 400.0, 150.0];
+pub const BASE_CAP: [f64; 5] = [500.0, 600.0, 400.0, 150.0, 120.0];
 /// Сколько складового места даёт каждый следующий склад (порядок тот же, что в RES).
-pub const STORE_GAIN: [f64; 4] = [600.0, 700.0, 500.0, 120.0];
+pub const STORE_GAIN: [f64; 5] = [600.0, 700.0, 500.0, 120.0, 180.0];
 /// Шанс потерять человека в экспедиции по уровню опасности места (0..2).
 const EXPED_RISK: [f64; 3] = [0.0, 0.22, 0.45];
 /// Каждые столько дней — налёт на город, начиная с девятого дня.
@@ -63,11 +63,25 @@ pub const FIRE_SLOTS: usize = 9;
 pub const FIRE_COST: (f64, f64) = (14.0, 2.0);
 /// Тепло за каждую костёр в самой длинной цепочке (не больше четырёх): °C поверх генератора.
 pub const FIRE_WARM: f64 = 1.2;
+/// Главный рудник и пещера на острове: экспедиции к ним готовятся и добывают.
+pub const MAIN_MINE: usize = 1;
+pub const MAIN_CAVE: usize = 5;
+const SITE_PREP_HOURS: f64 = 2.0;
+const SITE_EXTRACT_HOURS: f64 = 3.0;
+const SITE_DELAY_HOURS: f64 = 3.0;
 
 pub struct Spec {
     pub wood: f64,
     pub steel: f64,
     pub growth: f64,
+}
+fn is_main_resource_site(i: usize) -> bool {
+    i == MAIN_MINE || i == MAIN_CAVE
+}
+fn site_delay(ticks: u64, loc: usize) -> f64 {
+    let mut x = ticks.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (loc as u64 + 1);
+    x ^= x >> 29;
+    if x % 5 == 0 { SITE_DELAY_HOURS } else { 0.0 }
 }
 pub const SPEC: [Spec; 6] = [
     Spec { wood: 30.0, steel: 0.0, growth: 1.22 },
@@ -184,7 +198,7 @@ impl LogLine {
 pub struct Game {
     pub ticks: u64,
     pub hour: f64,
-    pub res: [f64; 4],
+    pub res: [f64; 5],
     pub healthy: f64,
     pub sick: f64,
     pub dead: f64,
@@ -209,6 +223,15 @@ pub struct Game {
     /// Оставшиеся часы похода разведки (0 — разведчики на месте).
     pub exp_t: f64,
     pub exp_dur: f64,
+    /// Стадия экспедиции главного рудника/пещеры: 1 подготовка, 2 путь, 3 добыча, 4 задержка, 5 возврат.
+    pub exp_stage: u8,
+    /// Дополнительная задержка в часах, определённая хостом и передаваемая снимком.
+    pub exp_delay: f64,
+    /// Число ходячих мертвецов в текущей ночной волне.
+    pub undead: u32,
+    /// Продвижение волны от леса к стенам и внутрь города.
+    pub undead_progress: f64,
+    undead_attack_acc: f64,
     /// Куда ушёл отряд: -1 — в неизвестность, иначе индекс локации.
     pub exp_loc: i32,
     /// Оружие, выкованное мастерской: без него в подземелья не пускают.
@@ -231,7 +254,7 @@ pub struct Game {
     pub stores: u32,
     /// Амбары: прорвавшийся налёт уносит куда меньше еды.
     pub barns: u32,
-    /// Биты 0..3 — ресурсы, которые прямо сейчас упираются в предел склада.
+    /// Биты 0..4 — ресурсы, которые прямо сейчас упираются в предел склада.
     pub spill: u8,
     last_raid: f64,
     pub state: State,
@@ -284,7 +307,7 @@ impl Game {
         let mut g = Game {
             ticks: 0,
             hour: 0.0,
-            res: [0.0, 200.0, 220.0, 0.0],
+            res: [0.0, 200.0, 220.0, 0.0, 0.0],
             healthy: 60.0,
             sick: 0.0,
             dead: 0.0,
@@ -303,9 +326,14 @@ impl Game {
             t_in: 0.0,
             fuel_ok: false,
             starving: false,
-            known: 0,
+            known: (1 << MAIN_MINE) | (1 << MAIN_CAVE),
             exp_t: 0.0,
             exp_dur: 0.0,
+            exp_stage: 0,
+            exp_delay: 0.0,
+            undead: 0,
+            undead_progress: 0.0,
+            undead_attack_acc: 0.0,
             exp_loc: -1,
             arms: 0,
             arms_acc: 0.0,
@@ -354,6 +382,8 @@ impl Game {
             self.exp_loc = -1;
             self.exp_t = EXPLORE_HOURS;
             self.exp_dur = EXPLORE_HOURS;
+            self.exp_stage = 0;
+            self.exp_delay = 0.0;
             self.note("Разведчики ушли за кромку леса искать новые места.", &[]);
             return;
         }
@@ -367,11 +397,121 @@ impl Game {
             return;
         }
         self.res[2] -= EXPED_FOOD;
-        let hours = 6.0 + l.dist as f64 * 2.0;
         self.exp_loc = i as i32;
-        self.exp_t = hours;
-        self.exp_dur = hours;
-        self.note("Отряд ушёл к месту «{0}».", &[l.name.to_string()]);
+        if is_main_resource_site(i) {
+            let travel = 6.0 + l.dist as f64 * 2.0;
+            self.exp_stage = 1;
+            self.exp_delay = site_delay(self.ticks, i);
+            self.exp_dur = SITE_PREP_HOURS + travel * 2.0 + SITE_EXTRACT_HOURS + self.exp_delay;
+            self.exp_t = self.exp_dur;
+            self.note("Подготовка к вылазке в {0}: отряд собирает припасы.", &[l.name.to_string()]);
+        } else {
+            let hours = 6.0 + l.dist as f64 * 2.0;
+            self.exp_t = hours;
+            self.exp_dur = hours;
+            self.exp_stage = 0;
+            self.exp_delay = 0.0;
+            self.note("Отряд ушёл к месту «{0}».", &[l.name.to_string()]);
+        }
+    }
+
+    fn advance_resource_site(&mut self) {
+        if self.exp_stage == 0 || self.exp_loc < 0 {
+            return;
+        }
+        let i = self.exp_loc as usize;
+        if !is_main_resource_site(i) {
+            return;
+        }
+        let loc = &LOCS[i];
+        let name = loc.name.to_string();
+        let travel = 6.0 + loc.dist as f64 * 2.0;
+        let elapsed = self.exp_dur - self.exp_t;
+        let at_site = SITE_PREP_HOURS + travel;
+        let extracted = at_site + SITE_EXTRACT_HOURS;
+        match self.exp_stage {
+            1 if elapsed >= SITE_PREP_HOURS => {
+                self.exp_stage = 2;
+                self.note("Отряд выступил к {0}.", &[name]);
+            }
+            2 if elapsed >= at_site => {
+                self.exp_stage = 3;
+                self.note("Отряд достиг {0} и начинает добычу.", &[name]);
+            }
+            3 if elapsed >= extracted && self.exp_delay > 0.0 => {
+                self.exp_stage = 4;
+                self.note("Обвал задержал работы у {0} на {1} ч.", &[name, format!("{:.0}", self.exp_delay)]);
+            }
+            3 if elapsed >= extracted => {
+                self.exp_stage = 5;
+                self.note("Добыча у {0} собрана; отряд возвращается.", &[name]);
+            }
+            4 if elapsed >= extracted + self.exp_delay => {
+                self.exp_stage = 5;
+                self.note("Препятствие у {0} устранено; отряд возвращается.", &[name]);
+            }
+            _ => {}
+        }
+    }
+
+    fn undead_tick(&mut self) {
+        let hour = self.hour.rem_euclid(24.0);
+        if !(hour >= 20.0 || hour < 5.0) {
+            if self.undead > 0 {
+                self.note("С рассветом нежить ушла в тени.", &[]);
+            }
+            self.undead = 0;
+            self.undead_progress = 0.0;
+            self.undead_attack_acc = 0.0;
+            return;
+        }
+
+        if self.undead == 0 {
+            let underground = (0..LOC_COUNT)
+                .filter(|&i| self.loc_known(i) && matches!(LOCS[i].kind, 1 | 5 | 6))
+                .count() as u32;
+            self.undead = (2 + (self.hour / 24.0) as u32 / 8 + underground.min(5)).min(12);
+            self.undead_progress = 0.0;
+            self.undead_attack_acc = 0.0;
+            self.note("Ночью у рудника и пещеры появились ходячие мертвецы.", &[]);
+        }
+
+        self.undead_progress += DT / (6.0 + self.walls as f64 * 1.5);
+        if self.undead_progress < 1.0 {
+            return;
+        }
+        self.undead_attack_acc += DT;
+        if self.undead_attack_acc < 1.0 {
+            return;
+        }
+        self.undead_attack_acc -= 1.0;
+
+        if self.walls > 0 {
+            let chance = 0.55 / (1.0 + self.walls as f64 * 0.12);
+            let mut roll = self.ticks.wrapping_mul(0x5851_F42D_4C95_7F2D);
+            roll ^= roll >> 33;
+            let roll = (roll >> 40) as f64 / (1u64 << 24) as f64;
+            if roll < chance {
+                self.walls -= 1;
+                self.note("Нежить штурмует стену и разрушает сегмент: осталось укреплений {0}.", &[self.walls.to_string()]);
+            } else {
+                self.note("Нежить атакует укрепление, но стена держится.", &[]);
+            }
+            return;
+        }
+
+        let wood = self.res[1].min(4.0 + self.undead as f64 * 0.5);
+        let food = self.res[2].min(2.0 + self.undead as f64 * 0.3);
+        self.res[1] -= wood;
+        self.res[2] -= food;
+        let lost = (0.25 + self.undead as f64 * 0.06).min((self.healthy - 1.0).max(0.0));
+        self.healthy -= lost;
+        self.dead += lost;
+        self.hope = (self.hope - 4.0).max(0.0);
+        self.note(
+            "Нежить прорвалась в город: атаковала постройки у стены, унесла {0} дерева и {1} еды; погибло {2}.",
+            &[format!("{wood:.0}"), format!("{food:.0}"), format!("{lost:.1}")],
+        );
     }
 
     /// Ещё не открытое место: псевдослучайно, но одинаково у хоста и гостя.
@@ -400,30 +540,37 @@ impl Game {
                 None => self.note("Разведчики обошли всё вокруг: новых мест не осталось.", &[]),
             }
             self.exp_loc = -1;
+            self.exp_stage = 0;
+            self.exp_delay = 0.0;
             return;
         }
         let i = (self.exp_loc as usize).min(LOC_COUNT - 1);
         let l = &LOCS[i];
-        let mut got = [0.0f64; 4];
+        let mut got = [0.0f64; 5];
         let mut spill = 0u8;
-        for k in 0..4 {
+        for k in 0..RES.len() {
             let before = self.res[k];
             spill |= self.put(k, l.loot[k] as f64);
             got[k] = self.res[k] - before;
         }
         self.spill |= spill;
         self.note(
-            "Экспедиция к месту «{0}» вернулась: +{1} угля, +{2} дерева, +{3} еды, +{4} стали.{5}",
+            "Экспедиция к месту «{0}» вернулась: +{1} угля, +{2} дерева, +{3} еды, +{4} стали, +{5} камней.{6}",
             &[
                 l.name.to_string(),
                 format!("{:.0}", got[0]),
                 format!("{:.0}", got[1]),
                 format!("{:.0}", got[2]),
                 format!("{:.0}", got[3]),
+                format!("{:.0}", got[4]),
                 if spill == 0 { String::new() } else { " Часть добычи не влезла — пришлось оставить на месте.".into() },
             ],
         );
-        let risk = EXPED_RISK[(l.danger as usize).min(2)];
+        let risk = if is_main_resource_site(i) {
+            EXPED_RISK[(l.danger as usize).min(2)].max(0.12)
+        } else {
+            EXPED_RISK[(l.danger as usize).min(2)]
+        };
         let mut h = self.ticks.wrapping_mul(0x5851_F42D_4C95_7F2D);
         h ^= h >> 33;
         let roll = (h >> 40) as f64 / (1u64 << 24) as f64;
@@ -434,6 +581,8 @@ impl Game {
             self.note("Экспедиция к месту «{0}» потеряла человека.", &[l.name.to_string()]);
         }
         self.exp_loc = -1;
+        self.exp_stage = 0;
+        self.exp_delay = 0.0;
     }
 
     /// Запись в хронику. `tpl` — русская строка словаря с `{0}`, `{1}` ..., `args` — подстановки.
@@ -704,13 +853,14 @@ impl Game {
             7 => {
                 self.stores += 1;
                 self.note(
-                    "Склад №{0}: теперь можно держать {1} угля, {2} дерева, {3} еды и {4} стали.",
+                    "Склад №{0}: теперь можно держать {1} угля, {2} дерева, {3} еды, {4} стали и {5} камней.",
                     &[
                         self.stores.to_string(),
                         self.cap(0).round().to_string(),
                         self.cap(1).round().to_string(),
                         self.cap(2).round().to_string(),
                         self.cap(3).round().to_string(),
+                        self.cap(4).round().to_string(),
                     ],
                 );
             }
@@ -731,7 +881,6 @@ impl Game {
             self.note("Построено здание: {0}.", &[BLD[c.kind].to_string()]);
         }
     }
-
     pub fn apply(&mut self, c: Cmd) {
         if self.state != State::Play {
             return;
@@ -917,6 +1066,7 @@ impl Game {
         } else if !storm_at(day) && storm_at(prev_day) {
             self.note("Буря утихла.", &[]);
         }
+        self.undead_tick();
         let storm = storm_at(day);
         let total = self.total();
 
@@ -972,6 +1122,7 @@ impl Game {
         // отряд разведки в поле
         if self.exp_t > 0.0 {
             self.exp_t -= DT;
+            self.advance_resource_site();
             if self.exp_t <= 0.0 {
                 self.exp_t = 0.0;
                 self.finish_expedition();
@@ -1227,7 +1378,7 @@ mod tests {
             g.ticks = (g.hour / DT) as u64;
             g.lit = true;
             g.heat = 2;
-            g.res = [800.0, 100.0, 600.0, 50.0];
+            g.res = [800.0, 100.0, 600.0, 50.0, 0.0];
             g.healthy = 30.0;
             g.walls = 0;
         }
@@ -1274,15 +1425,16 @@ mod tests {
     fn scouts_open_places_and_expeditions_bring_loot() {
         let mut g = Game::new();
         g.res[2] = 2000.0;
+        let known_before = g.known;
         g.apply(Cmd::Explore(-1));
         assert!(g.exploring());
-        assert_eq!(g.known_count(), 0, "место открывается только по возвращении");
+        assert_eq!(g.known_count(), 2, "рудник и пещера на карте известны сразу");
         for _ in 0..(EXPLORE_HOURS / DT) as usize + 2 {
             g.tick();
         }
         assert!(!g.exploring());
-        assert_eq!(g.known_count(), 1);
-        let i = (0..LOC_COUNT).find(|&i| g.loc_known(i)).unwrap();
+        assert_eq!(g.known_count(), 3);
+        let i = (0..LOC_COUNT).find(|&i| g.loc_known(i) && (known_before >> i) & 1 == 0).unwrap();
         g.apply(Cmd::Explore(i as i32));
         assert!(g.exploring());
         for _ in 0..((6.0 + LOCS[i].dist as f64 * 2.0) / DT) as usize + 2 {
@@ -1353,6 +1505,86 @@ mod tests {
             assert!(!l.name.is_empty() && l.dist > 0.0 && l.loot.iter().sum::<f32>() > 0.0);
         }
     }
+
+    #[test]
+    fn main_mine_and_cave_run_staged_resource_expeditions() {
+        let mut g = Game::new();
+        assert!(g.loc_known(MAIN_MINE));
+        assert!(g.loc_known(MAIN_CAVE));
+        assert!(!g.loc_known(7), "remote mines remain undiscovered");
+        g.res[2] = 500.0;
+        g.apply(Cmd::Explore(MAIN_MINE as i32));
+        assert_eq!(g.exp_stage, 1);
+        assert!(g.log.last().unwrap().tpl().contains("Подготовка"));
+
+        for _ in 0..20 {
+            g.tick();
+        }
+        assert_eq!(g.exp_stage, 2);
+        let mut guest = Game::new();
+        assert!(guest.decode(&g.encode()));
+        assert_eq!(guest.exp_stage, g.exp_stage);
+        assert_eq!(guest.exp_delay, g.exp_delay);
+        assert_eq!(guest.res[4], g.res[4]);
+
+        let duration = g.exp_dur;
+        for _ in 0..(duration / DT).ceil() as usize + 1 {
+            g.tick();
+        }
+        assert_eq!(g.exp_stage, 0);
+        assert!(g.res[0] > 0.0 && g.res[3] > 0.0 && g.res[4] > 0.0);
+        for event in ["Отряд выступил", "начинает добычу", "возвращается"] {
+            assert!(g.log.iter().any(|line| line.tpl().contains(event)), "missing expedition event: {event}");
+        }
+    }
+
+    #[test]
+    fn undead_waves_are_nightly_wall_slowed_and_networked() {
+        let mut open = Game::new();
+        open.ticks = 199;
+        open.res[2] = 500.0;
+        open.tick();
+        assert!(open.undead > 0);
+        let initial_wave = open.undead;
+        assert!(open.log.last().unwrap().tpl().contains("ходячие мертвецы"));
+
+        let mut discovered_mine = Game::new();
+        let remote_mine = (0..LOC_COUNT)
+            .find(|&i| !discovered_mine.loc_known(i) && LOCS[i].kind == 1)
+            .unwrap();
+        discovered_mine.known |= 1 << remote_mine;
+        discovered_mine.ticks = 199;
+        discovered_mine.tick();
+        assert_eq!(discovered_mine.undead, initial_wave + 1);
+
+        let mut fortified = open.clone();
+        fortified.walls = 8;
+        for _ in 0..60 {
+            open.tick();
+            fortified.tick();
+        }
+        assert!(open.undead_progress > fortified.undead_progress);
+        for _ in 0..20 {
+            open.tick();
+            fortified.tick();
+        }
+        assert!(open.log.iter().any(|line| line.tpl().contains("прорвалась в город")));
+        assert!(!fortified.log.iter().any(|line| line.tpl().contains("прорвалась в город")));
+        assert!(open.res[1] < fortified.res[1]);
+        let mut guest = Game::new();
+        assert!(guest.decode(&fortified.encode()));
+        assert_eq!(guest.undead, fortified.undead);
+        assert_eq!(guest.undead_progress, fortified.undead_progress);
+        assert_eq!(guest.undead_attack_acc, fortified.undead_attack_acc);
+
+        let mut morning = Game::new();
+        morning.ticks = 49;
+        morning.undead = 4;
+        morning.undead_progress = 1.2;
+        morning.tick();
+        assert_eq!(morning.undead, 0);
+        assert_eq!(morning.undead_progress, 0.0);
+    }
 }
 
 // ---------- сетевой обмен: текстовый снимок состояния и команды ----------
@@ -1365,22 +1597,27 @@ impl Game {
             State::Won => (1, String::new()),
             State::Lost(w) => (2, w.clone()),
         };
-        let nums: Vec<String> = vec![
-            self.ticks.to_string(),
-            self.hour.to_string(),
-            self.healthy.to_string(),
-            self.sick.to_string(),
-            self.dead.to_string(),
-            self.hope.to_string(),
-            self.disc.to_string(),
-            self.t_out.to_string(),
-            self.t_in.to_string(),
-            self.last_dead.to_string(),
-            self.exp_t.to_string(),
-            self.exp_dur.to_string(),
-            self.last_raid.to_string(),
-        ];
-        let nums = join(nums);
+        let nums = join(
+            [
+                self.ticks.to_string(),
+                self.hour.to_string(),
+                self.healthy.to_string(),
+                self.sick.to_string(),
+                self.dead.to_string(),
+                self.hope.to_string(),
+                self.disc.to_string(),
+                self.t_out.to_string(),
+                self.t_in.to_string(),
+                self.last_dead.to_string(),
+                self.exp_t.to_string(),
+                self.exp_dur.to_string(),
+                self.last_raid.to_string(),
+                self.exp_delay.to_string(),
+                self.undead_progress.to_string(),
+                self.undead_attack_acc.to_string(),
+            ]
+            .to_vec(),
+        );
         let arrs = join(
             self.res
                 .iter()
@@ -1411,6 +1648,8 @@ impl Game {
                 self.barns as u64,
                 self.camps as u64,
                 self.wall_lvl as u64,
+                self.exp_stage as u64,
+                self.undead as u64,
             ]
             .iter()
             .map(|v| v.to_string())
@@ -1435,7 +1674,10 @@ impl Game {
         let nums: Vec<f64> = parts[0].split(' ').filter_map(|v| v.parse().ok()).collect();
         let arrs: Vec<f64> = parts[1].split(' ').filter_map(|v| v.parse().ok()).collect();
         let misc: Vec<u64> = parts[2].split(' ').filter_map(|v| v.parse().ok()).collect();
-        if nums.len() != 13 || arrs.len() != 4 + 6 + 6 + 3 + BUILDING_TYPES + FIRE_SLOTS || misc.len() != 17 {
+        if nums.len() != 16
+            || arrs.len() != RES.len() + 6 + 6 + 3 + BUILDING_TYPES + FIRE_SLOTS
+            || misc.len() != 19
+        {
             return false;
         }
         self.ticks = nums[0] as u64;
@@ -1451,21 +1693,24 @@ impl Game {
         self.exp_t = nums[10];
         self.exp_dur = nums[11];
         self.last_raid = nums[12];
-        for i in 0..4 {
+        self.exp_delay = nums[13];
+        self.undead_progress = nums[14];
+        self.undead_attack_acc = nums[15];
+        for i in 0..RES.len() {
             self.res[i] = arrs[i];
         }
         for i in 0..6 {
-            self.count[i] = arrs[4 + i] as u32;
-            self.work[i] = arrs[10 + i] as u32;
+            self.count[i] = arrs[RES.len() + i] as u32;
+            self.work[i] = arrs[RES.len() + 6 + i] as u32;
         }
         for i in 0..3 {
-            self.up[i] = arrs[16 + i] > 0.5;
+            self.up[i] = arrs[RES.len() + 12 + i] > 0.5;
         }
         for i in 0..BUILDING_TYPES {
-            self.lvl[i] = (arrs[19 + i] as u32).clamp(1, MAX_LVL);
+            self.lvl[i] = (arrs[RES.len() + 15 + i] as u32).clamp(1, MAX_LVL);
         }
         for i in 0..FIRE_SLOTS {
-            self.fires[i] = arrs[19 + BUILDING_TYPES + i] > 0.5;
+            self.fires[i] = arrs[RES.len() + 15 + BUILDING_TYPES + i] > 0.5;
         }
         self.chapel = misc[0] as u32;
         self.heat = (misc[1] as usize).min(3);
@@ -1488,6 +1733,8 @@ impl Game {
         self.barns = (misc[14] as u32).min(MAX_BARNS);
         self.camps = misc[15] as u32;
         self.wall_lvl = (misc[16] as u32).clamp(1, 5);
+        self.exp_stage = misc[17].min(5) as u8;
+        self.undead = misc[18].min(12) as u32;
         self.log = parts[4]
             .split('\u{1}')
             .filter(|l| !l.is_empty())

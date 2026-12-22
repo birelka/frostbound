@@ -12,6 +12,7 @@ pub mod layer;
 pub mod nature;
 pub mod nodes;
 pub mod town;
+pub mod undead;
 
 pub use fauna::animals;
 pub use fire::{emit, particles, update_fire, update_fire_slots};
@@ -22,6 +23,7 @@ pub use insects::insects;
 pub use border::{update_mist, update_walls};
 pub use eggs::update_eggs;
 pub use town::{house_life, obstacles, reconcile, sync_buildings, update_alerts, update_levels, update_peer, update_pips, update_plots, update_tents};
+pub use undead::update_undead;
 
 use crate::Rng;
 use bevy::prelude::*;
