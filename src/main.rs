@@ -92,6 +92,10 @@ pub struct Hud {
     /// Нажатие F на этом кадре; `dev_take` — FB_TAKE для съёмочных кадров.
     pub take_egg: bool,
     pub dev_take: bool,
+    /// Всплывашки «+N» с иконкой ресурса: (индекс ресурса, количество, время появления).
+    pub pops: Vec<(usize, f64, f64)>,
+    /// FB_POPUP="idx:amount" — повторяющийся попап для съёмки интерфейса.
+    pub dev_popup: Option<(usize, f64)>,
 }
 impl Hud {
     fn new(autoplay: bool) -> Self {
@@ -152,6 +156,8 @@ impl Hud {
             egg_near: false,
             take_egg: false,
             dev_take: std::env::var("FB_TAKE").is_ok(),
+            pops: Vec::new(),
+            dev_popup: None,
         };
         // FB_CAM="yaw,pitch,dist,tx,tz" — стартовый ракурс для съёмки кадров
         if let Ok(cam) = std::env::var("FB_CAM") {
@@ -163,6 +169,11 @@ impl Hud {
                 h.target = Vec2::new(v[3], v[4]);
             }
         }
+        // FB_POPUP="idx:amount" — повторяющийся попап прихода ресурса для кадров интерфейса
+        h.dev_popup = std::env::var("FB_POPUP").ok().and_then(|v| {
+            let (i, a) = v.split_once(':')?;
+            Some((i.trim().parse().ok()?, a.trim().parse().ok()?))
+        });
         h
     }
 
@@ -469,6 +480,14 @@ fn main() {
             Update,
             (audio::bridge, audio::play, audio::bed, audio::score).chain().after(run_sim),
         )
+        .add_systems(
+            Update,
+            (
+                world::chores::dev_work.after(world::citizens).before(world::chores::jobs),
+                world::chores::swing.after(world::chores::jobs),
+                popup_tick,
+            ),
+        )
         .add_systems(Update, settings::apply)
         .add_systems(Update, window_title)
         .add_systems(Update, exit_game)
@@ -481,6 +500,22 @@ fn exit_game(hud: Res<Hud>, mut exit: MessageWriter<AppExit>) {
     if hud.quit {
         exit.write(AppExit::Success);
     }
+}
+
+/// Попапы прихода ресурсов: забирает разовые `game.gains` и держит их всплывашками над верхней панелью.
+fn popup_tick(mut s: ResMut<Sess>, mut hud: ResMut<Hud>, time: Res<Time>) {
+    let now = time.elapsed_secs() as f64;
+    for (i, amt) in s.game.gains.drain(..) {
+        if amt > 0.05 {
+            hud.pops.push((i, amt, now));
+        }
+    }
+    if let Some((i, amt)) = hud.dev_popup {
+        if hud.pops.is_empty() {
+            hud.pops.push((i, amt, now));
+        }
+    }
+    hud.pops.retain(|p| now - p.2 < 1.8);
 }
 
 /// Заголовок окна ставится один раз при старте, а язык в настройках переключается на лету.

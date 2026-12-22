@@ -1867,6 +1867,23 @@ fn play(
         });
     }
 
+    // --- попапы «+N»: иконка ресурса и всплывающее число прихода ---
+    for (k, &(i, amt, t0)) in hud.pops.iter().enumerate() {
+        let age = (now - t0) as f32;
+        let fade = (1.0 - age / 1.8).clamp(0.0, 1.0);
+        let src = RES_COL[i];
+        let col = Color32::from_rgba_premultiplied(src.r(), src.g(), src.b(), (fade * 255.0) as u8);
+        let lift = rects[0].height() + 16.0 + k as f32 * 24.0 - age * 14.0;
+        egui::Area::new(egui::Id::new(("res_pop", k)))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, lift))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    res_icon(ui, i);
+                    ui.label(RichText::new(format!("+{:.0}", amt)).strong().color(col));
+                });
+            });
+    }
+
     // --- баннер бури ---
     let (storm, d) = g.storm_info();
     if (storm || d < 1.5) && !hud.show_map {
