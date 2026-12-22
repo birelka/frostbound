@@ -406,7 +406,7 @@ fn main() {
         )
         .add_systems(
             Update,
-            (audio::bridge, audio::play, audio::score).chain().after(run_sim),
+            (audio::bridge, audio::play, audio::bed, audio::score).chain().after(run_sim),
         )
         .add_systems(Update, settings::apply)
         .add_systems(Update, window_title)

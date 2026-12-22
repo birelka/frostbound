@@ -13,7 +13,7 @@ default = ["gui"]
 gui = ["dep:bevy", "dep:bevy_egui"]
 
 [dependencies]
-bevy = { version = "0.20", default-features = false, features = ["3d_bevy_render", "default_app", "std", "multi_threaded", "bevy_winit", "bevy_window", "x11", "default_font", "bevy_sprite", "bevy_sprite_render", "audio", "wav"], optional = true }
+bevy = { version = "0.20", default-features = false, features = ["3d_bevy_render", "default_app", "std", "multi_threaded", "bevy_winit", "bevy_window", "x11", "default_font", "bevy_sprite", "bevy_sprite_render", "audio", "wav", "vorbis"], optional = true }
 bevy_egui = { version = "0.43", optional = true }
 
 [[bin]]

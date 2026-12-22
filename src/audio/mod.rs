@@ -1,4 +1,6 @@
-//! Звук целиком процедурный, как графика: при старте синтезируются буферы, файлов нет.
+//! Эффекты и слои саундтрека процедурные, как графика: при старте синтезируются буферы.
+//! Внешних звуковых файлов тоже нет: музыкальная постель — восемь треков, встроенные
+//! в исполняемый файл (`include_bytes!`, см. `tracks`).
 //!
 //! События снимаются дифом состояния (`bridge`), а не из симуляции: партия остаётся
 //! детерминированной, а сетевой кодек не получает новых полей.
@@ -15,6 +17,9 @@ use crate::{Hud, Screen, Sess};
 pub mod music;
 pub mod sfx;
 pub mod synth;
+pub mod tracks;
+
+pub use tracks::bed;
 
 use synth::Sound;
 
@@ -290,6 +295,7 @@ fn push(assets: &mut Assets<AudioSource>, s: &Sound) -> Handle<AudioSource> {
 pub fn setup(mut commands: Commands, mut assets: ResMut<Assets<AudioSource>>, conf: Res<crate::settings::Settings>) {
     let vol = conf.master;
     commands.insert_resource(GlobalVolume::new(Volume::Linear(vol)));
+    commands.insert_resource(tracks::Bed::default());
     if std::env::var("FB_NOAUDIO").is_ok() {
         commands.insert_resource(Audio {
             cues: HashMap::new(),
@@ -657,6 +663,7 @@ pub fn score(
     mut commands: Commands,
     mut audio: ResMut<Audio>,
     mut sinks: Query<&mut AudioSink>,
+    bed: Res<tracks::Bed>,
     s: Res<Sess>,
     hud: Res<Hud>,
     time: Res<Time>,
@@ -697,6 +704,10 @@ pub fn score(
             Track::Fire if live && g.lit && g.heat > 0 => 0.12 + 0.05 * (g.heat.min(4) as f32),
             _ => 0.0,
         };
+        // когда звучит реальная музыкальная постель, синтезированный холст уступает ей
+        if kind == Track::Base && bed.gain > 0.02 {
+            tr.target = 0.0;
+        }
         // в прологе остаются только ветер и холст, и тише
         if hud.screen == Screen::Cine && !matches!(kind, Track::Wind | Track::Base) {
             tr.target = 0.0;
