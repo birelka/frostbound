@@ -1395,8 +1395,17 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                         .min_by(|a, b| a.1.total_cmp(&b.1))
                         .map(|(i, _)| i);
                     if let Some(i) = near {
-                        if g.loc_known(i) && !g.exploring() {
-                            cmds.push(Cmd::Explore(i as i32));
+                        if g.loc_known(i) {
+                            // Shift-клик по известной точке — перенос камеры к ориентиру локации.
+                            if ui.input(|input| input.modifiers.shift) {
+                                hud.target = world::locations::position(i);
+                                hud.yaw = sim::LOCS[i].angle;
+                                hud.pitch = 0.46;
+                                hud.dist = 38.0;
+                                hud.show_map = false;
+                            } else if !g.exploring() {
+                                cmds.push(Cmd::Explore(i as i32));
+                            }
                         }
                     }
                 }

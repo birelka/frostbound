@@ -9,6 +9,7 @@ pub mod geom;
 pub mod insects;
 pub mod interior;
 pub mod layer;
+pub mod locations;
 pub mod nature;
 pub mod nodes;
 pub mod town;
@@ -577,6 +578,7 @@ pub fn setup(
     commands.init_resource::<Assembly>();
     border::spawn_walls(&mut commands, &mut meshes, &art, &mut rng);
     eggs::spawn_eggs(&mut commands, &mut meshes, &art, &mut rng);
+    locations::spawn(&mut commands, &mut meshes, &art);
     let snow_layer = layer::SnowLayer::new(&mut commands, &mut meshes, &art);
     commands.insert_resource(snow_layer);
     chores::spawn_marker(&mut commands, &art);
