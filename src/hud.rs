@@ -103,6 +103,34 @@ fn card(ctx: &egui::Context, id: &str, anchor: Align2, off: [f32; 2], add: impl 
         .rect
 }
 
+/// Шеврон сворачивания панели: клик оставляет только заголовок карточки.
+/// Треугольник рисуется фигурами: в шрифтах egui нет знаков стрелок.
+fn fold_btn(ui: &mut egui::Ui, folded: bool) -> egui::Response {
+    let btn = ui.add(
+        egui::Button::new("")
+            .fill(egui::Color32::TRANSPARENT)
+            .stroke(egui::Stroke::NONE)
+            .min_size(egui::vec2(20.0, 18.0)),
+    );
+    let c = btn.rect.center();
+    let s = 4.2;
+    let pts = if folded {
+        [
+            egui::pos2(c.x - s * 0.55, c.y - s),
+            egui::pos2(c.x - s * 0.55, c.y + s),
+            egui::pos2(c.x + s * 0.85, c.y),
+        ]
+    } else {
+        [
+            egui::pos2(c.x - s, c.y - s * 0.55),
+            egui::pos2(c.x + s, c.y - s * 0.55),
+            egui::pos2(c.x, c.y + s * 0.85),
+        ]
+    };
+    ui.painter().add(egui::Shape::convex_polygon(pts.to_vec(), TXT_SOFT, egui::Stroke::NONE));
+    btn.on_hover_text(tr(if folded { "Развернуть панель" } else { "Свернуть панель" }))
+}
+
 /// Светлый тон того же ресурса — для грани/блика на значке.
 const RES_HI: [Color32; 5] = [
     Color32::from_rgb(214, 220, 236),
@@ -382,7 +410,7 @@ pub fn ui_system(
                     map_panel(&ctx, &s.game, &mut cmds, &mut hud);
                 }
                 if hud.show_stats {
-                    stats_card(&ctx, &s.game, &mut cmds);
+                    stats_card(&ctx, &s.game, &mut cmds, &mut hud);
                 }
                 if cine.playing {
                     cine_overlay(&ctx, &cine);
@@ -757,15 +785,21 @@ fn gathering(ctx: &egui::Context, asm: &world::Assembly) {
 
 // ---------- разведка и карта ----------
 /// Раздел «База»: уровни и число построек, доходы и расходы, население, оборона.
-fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
+fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) {
     card(ctx, "stats", Align2::LEFT_TOP, [10.0, 250.0], |ui| {
         ui.set_width(238.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr("База")).strong().color(ACCENT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if fold_btn(ui, hud.fold_stats).clicked() {
+                    hud.fold_stats = !hud.fold_stats;
+                }
                 ui.label(small(trf("защита {0}", &[format!("{:.0}", g.defense())])));
             });
         });
+        if hud.fold_stats {
+            return;
+        }
         ui.label(small(tr("Уровни построек")));
         for b in 0..sim::BUILDING_TYPES {
             if g.level_count(b) == 0 {
@@ -861,11 +895,17 @@ fn scout_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud)
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr("Разведка")).strong().color(ACCENT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if fold_btn(ui, hud.fold_scout).clicked() {
+                    hud.fold_scout = !hud.fold_scout;
+                }
                 if ui.button(tr("Карта · M")).clicked() {
                     hud.show_map = true;
                 }
             });
         });
+        if hud.fold_scout {
+            return;
+        }
         if g.exploring() {
             let p = (1.0 - g.exp_t / g.exp_dur.max(0.01)) as f32;
             ui.add(egui::ProgressBar::new(p.clamp(0.0, 1.0)).fill(Color32::from_rgb(130, 176, 228)).desired_height(8.0));
@@ -1427,7 +1467,15 @@ fn play(
             if g.sick >= 1.0 {
                 ui.colored_label(Color32::from_rgb(190, 220, 120), format!("{} {:.0}", tr("больных"), g.sick));
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if fold_btn(ui, hud.fold_city).clicked() {
+                    hud.fold_city = !hud.fold_city;
+                }
+            });
         });
+        if hud.fold_city {
+            return;
+        }
         let snow = crate::world::layer::depth_at(g.hour / 24.0);
         if snow > 0.05 {
             ui.label(small(format!("{} {:.0} {}", tr("Снег"), snow * 100.0, tr("см"))));
@@ -1582,6 +1630,17 @@ fn play(
     if !hud.show_map {
     rects[3] = card(ctx, "build", Align2::CENTER_BOTTOM, [0.0, -10.0], |ui| {
         ui.horizontal(|ui| {
+            ui.label(RichText::new(tr("Постройки")).strong().color(ACCENT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if fold_btn(ui, hud.fold_build).clicked() {
+                    hud.fold_build = !hud.fold_build;
+                }
+            });
+        });
+        if hud.fold_build {
+            return;
+        }
+        ui.horizontal(|ui| {
             let list = [
                 (Kind::B(0), "Q"), (Kind::B(1), "W"), (Kind::B(2), "E"), (Kind::B(3), "R"),
                 (Kind::B(4), "T"), (Kind::B(5), "Y"), (Kind::Chapel, "U"),
@@ -1713,7 +1772,7 @@ fn play(
     // --- разведка и карта (правый нижний угол) ---
     scout_card(ctx, g, cmds, hud);
     if hud.show_stats {
-        stats_card(ctx, g, cmds);
+        stats_card(ctx, g, cmds, hud);
     }
 
     // --- короткое сообщение о событии ---
@@ -1728,7 +1787,9 @@ fn play(
         if now - toast.1 < 7.0 && !hud.show_map {
             let text = last.text();
             let col = severity(last.tpl());
-            card(ctx, "toast", Align2::LEFT_BOTTOM, [10.0, -92.0], |ui| {
+            // Уведомление садится выше панели построек: на узких окнах оно наезжало на левую кнопку хоткея.
+            let lift = if rects[3].height() > 0.0 { rects[3].height() + 18.0 } else { 92.0 };
+            card(ctx, "toast", Align2::LEFT_BOTTOM, [10.0, -lift], |ui| {
                 ui.set_max_width(340.0);
                 ui.horizontal(|ui| {
                     // вертикальная метка цвета беды: сообщение видно боковым зрением

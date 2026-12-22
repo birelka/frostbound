@@ -57,6 +57,11 @@ pub struct Hud {
     pub show_map: bool,
     /// Раздел «База»: статистика города и уровни построек.
     pub show_stats: bool,
+    /// Свёрнутые карточки панелей (город, постройки, разведка, база): true — виден только заголовок.
+    pub fold_city: bool,
+    pub fold_build: bool,
+    pub fold_scout: bool,
+    pub fold_stats: bool,
     pub over_ui: bool,
     pub ip_input: String,
     /// Чистый кадр для промо: интерфейс скрыт, но открытые по таймлайну панели остаются.
@@ -105,6 +110,11 @@ impl Hud {
             menu_net: false,
             show_map: std::env::var("FB_MAP").is_ok(),
             show_stats: std::env::var("FB_STATS").is_ok(),
+            // FB_FOLD — сразу свернуть все карточки-панели (для кадров свёрнутого интерфейса).
+            fold_city: std::env::var("FB_FOLD").is_ok(),
+            fold_build: std::env::var("FB_FOLD").is_ok(),
+            fold_scout: std::env::var("FB_FOLD").is_ok(),
+            fold_stats: std::env::var("FB_FOLD").is_ok(),
             over_ui: false,
             ip_input: load_last_ip(),
             clean: std::env::var("FB_HIDE_UI").is_ok(),
