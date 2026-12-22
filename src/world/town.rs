@@ -805,28 +805,32 @@ pub fn reconcile(s: Res<Sess>, mut plots: ResMut<Plots>, net: Res<crate::net::Ne
 
 /// Постройки — динамический слой препятствий: жители и звери обходят их и костры.
 /// Сетка пересобирается только когда раскладка участков реально изменилась.
-pub fn obstacles(plots: Res<Plots>, mut blocks: ResMut<crate::world::Blockers>, mut last: Local<String>) {
-    let code = plots.encode();
+/// Фундамент у всех построек один 7.4×6.6 и повёрнут фасадом от центра, поэтому один круг
+/// не покрывает края: ставим четыре круга с тем же поворотом, что и у меша.
+pub fn obstacles(s: Res<Sess>, plots: Res<Plots>, mut blocks: ResMut<crate::world::Blockers>, mut last: Local<String>) {
+    let tents = (s.game.total() as f32 / 6.0).ceil() as usize;
+    let code = format!("{}|{}", plots.encode(), tents);
     if code == *last {
         return;
     }
     *last = code;
-    let d: Vec<(Vec2, f32)> = plots
-        .slots
-        .iter()
-        .enumerate()
-        .filter_map(|(i, s)| {
-            s.map(|k| {
-                let r = match k {
-                    crate::world::Kind::Chapel => 3.4,
-                    crate::world::Kind::Store => 3.2,
-                    crate::world::Kind::Barn => 3.1,
-                    _ => 2.9,
-                };
-                (plot_pos(i), r)
-            })
-        })
-        .collect();
+    let mut d: Vec<(Vec2, f32)> = Vec::new();
+    for (i, slot) in plots.slots.iter().enumerate() {
+        if slot.is_none() {
+            continue;
+        }
+        let p = plot_pos(i);
+        let yaw = -p.y.atan2(p.x) + std::f32::consts::PI / 2.0;
+        let (sy, cy) = yaw.sin_cos();
+        for (lx, lz) in [(2.0f32, 1.55f32), (-2.0, 1.55), (2.0, -1.55), (-2.0, -1.55)] {
+            d.push((Vec2::new(p.x + lx * cy + lz * sy, p.y - lx * sy + lz * cy), 2.7));
+        }
+    }
+    // палатки перенаселения: коллидируют только видимые, иначе получались бы невидимые стены
+    for i in 0..tents.min(14) {
+        let a = TAU * i as f32 / 14.0 + 0.2;
+        d.push((Vec2::new(a.cos() * 9.4, a.sin() * 9.4), 1.45));
+    }
     blocks.set_dynamic(d);
 }
 

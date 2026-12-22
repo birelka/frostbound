@@ -966,7 +966,8 @@ pub fn citizens(
         }
         if !walking && c_.age > 0 && !talking {
             if c_.wait <= 0.0 {
-                c_.target = pick_target(&mut rng, c_.age, role, &homes, &work_sites, &clinics, cold2, out);
+                // цель не должна лежать внутри круга постройки или дерева — иначе житель у стены дёргается
+                c_.target = blockers.push_out(pick_target(&mut rng, c_.age, role, &homes, &work_sites, &clinics, cold2, out), 0.45);
                 c_.wait = rng.range(2.0, 6.0);
                 c_.retry = 4.0;
             } else {
@@ -993,7 +994,7 @@ pub fn citizens(
                     c_.retry -= dt * 3.0;
                 }
                 if c_.retry <= 0.0 {
-                    c_.target = pick_target(&mut rng, c_.age, role, &homes, &work_sites, &clinics, cold2, out);
+                    c_.target = blockers.push_out(pick_target(&mut rng, c_.age, role, &homes, &work_sites, &clinics, cold2, out), 0.45);
                     c_.retry = 4.0;
                 }
             }
