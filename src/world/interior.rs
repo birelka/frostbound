@@ -117,7 +117,7 @@ pub fn seats(kind: Kind) -> [(Vec3, f32); 4] {
 }
 
 /// Вся мебель здания одним мешем (цвета — в вершинах).
-pub fn interior_mesh(kind: Kind, bm: &Mesh, cyl: &Mesh, ico: &Mesh) -> Mesh {
+pub fn interior_mesh(kind: Kind, level: u32, bm: &Mesh, cyl: &Mesh, ico: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
     let f = FLOOR;
     let y0 = Quat::IDENTITY;
@@ -277,6 +277,19 @@ pub fn interior_mesh(kind: Kind, bm: &Mesh, cyl: &Mesh, ico: &Mesh) -> Mesh {
             // весло и крюк на стене — чем зерно ворочают
             b.rot(bm, Vec3::new(1.5, f + 1.5, -1.45), Vec3::new(0.08, 1.5, 0.08), Quat::from_rotation_z(0.12), col(WOOD_D));
             b.rot(bm, Vec3::new(1.5, f + 0.8, -1.45), Vec3::new(0.42, 0.1, 0.24), Quat::from_rotation_z(0.12), col(WOOD_D));
+        }
+    }
+    let lv = level.clamp(1, 5);
+    if lv >= 3 {
+        let n = (lv - 2) as usize;
+        for k in 0..n {
+            let x = cx - w / 2.0 + (k as f32 + 1.0) * w / (n as f32 + 1.0);
+            shelf(&mut b, bm, Vec3::new(x, f, cz - d * 0.36), 0.9, y0, [IRON, COPPER, BLUE]);
+        }
+    }
+    if lv >= 5 {
+        for k in 0..3 {
+            b.sized(bm, Vec3::new(cx - 1.0 + k as f32, f + 1.2, cz + d * 0.42), Vec3::new(0.28, 0.28, 0.28), col(GOLD));
         }
     }
     let _ = TAU;

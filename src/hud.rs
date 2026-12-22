@@ -748,18 +748,26 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
             });
         });
         ui.label(small(tr("Уровни построек")));
-        for b in 0..6 {
-            if g.count[b] == 0 {
+        for b in 0..sim::BUILDING_TYPES {
+            if g.level_count(b) == 0 {
                 continue;
             }
             let lv = g.lvl[b];
             ui.horizontal(|ui| {
-                ui.label(RichText::new(tr(SHORT[b])).size(12.5).color(Color32::from_rgb(214, 224, 240)));
-                ui.label(small(format!("×{} · {} {}", g.count[b], tr("ур."), lv)));
+                let name = match b {
+                    0..=5 => tr(SHORT[b]),
+                    6 => tr("Часовня"),
+                    7 => tr("Склад"),
+                    _ => tr("Амбар"),
+                };
+                let count = g.level_count(b);
+                ui.label(RichText::new(name).size(12.5).color(Color32::from_rgb(214, 224, 240)));
+                ui.label(small(format!("×{} · {} {}", count, tr("ур."), lv)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let cost = g.lvl_cost(b);
                     let ok = lv < sim::MAX_LVL && afford(g, cost);
-                    let tip = trf("Ур. {0}: +10% к выработке · {1}", &[(lv + 1).to_string(), cost_txt(cost)]);
+                    let effect = if b < 6 { trf("+15% к выработке за уровень · следующий ур. {0}", &[(lv + 1).to_string()]) } else { trf("улучшение интерьера и наружного вида · следующий ур. {0}", &[(lv + 1).to_string()]) };
+                    let tip = format!("{} · {}", effect, cost_txt(cost));
                     if ui.add_enabled(ok, egui::Button::new("+").min_size(egui::vec2(22.0, 18.0))).on_hover_text(tip).clicked() {
                         cmds.push(Cmd::LevelUp(b));
                     }
@@ -1666,6 +1674,20 @@ fn play(
                 ui.label(RichText::new(tr("утеплите город")).size(FONT_MD).color(STATE_WARN));
             }
         });
+        if !g.construction.is_empty() {
+            ui.separator();
+            ui.label(small(tr("Очередь строительства")));
+            for c in &g.construction {
+                let name = match c.kind {
+                    0..=5 => tr(sim::BLD[c.kind]),
+                    6 => tr("Часовня"),
+                    7 => tr("Склад"),
+                    _ => tr("Амбар"),
+                };
+                let hours = c.remaining.ceil().max(0.0) as u32;
+                ui.label(small(trf("{0} · участок {1}: остаток {2} ч", &[name.to_string(), (c.plot + 1).to_string(), hours.to_string()])));
+            }
+        }
     });
     }
 
@@ -1743,23 +1765,24 @@ fn play(
         } else {
             match plots.slots[i] {
                 None => tr("Свободный участок").to_string(),
-                Some(Kind::Chapel) => trf("Часовня ×{0}: даёт надежду", &[g.chapel.to_string()]),
+                Some(Kind::Chapel) => trf("Часовня ×{0} · ур. {1}: даёт надежду", &[g.chapel.to_string(), g.lvl[6].to_string()]),
                 Some(Kind::Store) => {
                     let caps = (0..4)
                         .map(|i| format!("{} {:.0}/{:.0}", tr(RES[i]), g.res[i], g.cap(i)))
                         .collect::<Vec<_>>()
                         .join("  ");
-                    format!("{}\n{caps}", trf("Склад ×{0}: предел запаса", &[g.stores.to_string()]))
+                    format!("{}\n{caps}", trf("Склад ×{0} · ур. {1}: предел запаса", &[g.stores.to_string(), g.lvl[7].to_string()]))
                 }
                 Some(Kind::Barn) => trf(
-                    "Амбар ×{0}: при прорыве уходит {1}% еды, а не {2}%",
+                    "Амбар ×{0} · ур. {1}: при прорыве уходит {2}% еды, а не {3}%",
                     &[
                         g.barns.to_string(),
+                        g.lvl[8].to_string(),
                         format!("{:.0}", g.raid_food_share() * 100.0),
                         format!("{:.0}", sim::RAID_FOOD * 100.0),
                     ],
                 ),
-                Some(Kind::B(b)) => format!("{} ×{}\n{}", tr(sim::BLD[b]), g.count[b],
+                Some(Kind::B(b)) => format!("{} ×{} · ур. {}\n{}", tr(sim::BLD[b]), g.count[b], g.lvl[b],
                     trf("Рабочих {0}/{1}", &[g.work[b].to_string(), (CAP * g.count[b]).to_string()])),
             }
         };

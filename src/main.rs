@@ -531,8 +531,9 @@ fn net_system(
 }
 
 /// Реальных секунд на один тик симуляции. Тик двигает мир на sim::DT часов, поэтому
-/// сутки длятся 240 * TICK_SECS / скорость секунд: ×1 — две минуты, ×4 — полминуты.
-const TICK_SECS: f32 = 0.5;
+/// сутки длятся 240 * TICK_SECS / скорость секунд: ×1 — четыре минуты, ×4 — одна минута.
+/// Игровой час длится примерно 10 секунд реального времени.
+const TICK_SECS: f32 = 1.0;
 
 fn run_sim(time: Res<Time>, mut s: ResMut<Sess>, hud: Res<Hud>, net: Res<net::Net>) {
     if net.role == net::Role::Client {

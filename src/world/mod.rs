@@ -118,14 +118,10 @@ pub fn try_place(g: &mut frostbound::sim::Game, plots: &mut Plots, kind: Kind, i
     if i >= N_PLOTS || plots.slots[i].is_some() || !ring_unlocked(g, plot_ring(i)) {
         return false;
     }
-    let before = (g.count, g.chapel, g.stores, g.barns);
-    match kind {
-        Kind::B(b) => g.apply(frostbound::sim::Cmd::Build(b)),
-        Kind::Chapel => g.apply(frostbound::sim::Cmd::Chapel),
-        Kind::Store => g.apply(frostbound::sim::Cmd::Store),
-        Kind::Barn => g.apply(frostbound::sim::Cmd::Barn),
-    }
-    if (g.count, g.chapel, g.stores, g.barns) != before {
+    let code = kind_code(kind);
+    let before = g.construction.len();
+    g.apply(frostbound::sim::Cmd::BuildAt(code, i));
+    if g.construction.len() != before {
         plots.slots[i] = Some(kind);
         true
     } else {
@@ -359,18 +355,21 @@ pub fn setup(
     let leg_raw = leg_mesh(&box_raw);
 
     let mut building_raw = Vec::new();
-    for b in 0..6 {
-        building_raw.push(building_mesh(Kind::B(b), &box_raw, &cone_raw, &cyl_raw, &ico_raw));
+    for k in 0..9 {
+        let kind = kind_from_code(k).unwrap_or(Kind::B(0));
+        for level in 1..=5 {
+            building_raw.push(building_mesh(kind, level, &box_raw, &cone_raw, &cyl_raw, &ico_raw));
+        }
     }
-    building_raw.push(building_mesh(Kind::Chapel, &box_raw, &cone_raw, &cyl_raw, &ico_raw));
-    building_raw.push(building_mesh(Kind::Store, &box_raw, &cone_raw, &cyl_raw, &ico_raw));
-    building_raw.push(building_mesh(Kind::Barn, &box_raw, &cone_raw, &cyl_raw, &ico_raw));
-    let interior_raw: Vec<Mesh> = (0..9)
-        .map(|k| kind_from_code(k).map_or(Kind::B(0), |kind| kind))
-        .map(|kind| interior::interior_mesh(kind, &box_raw, &cyl_raw, &ico_raw))
-        .collect();
+    let mut interior_raw = Vec::new();
+    for k in 0..9 {
+        let kind = kind_from_code(k).unwrap_or(Kind::B(0));
+        for level in 1..=5 {
+            interior_raw.push(interior::interior_mesh(kind, level, &box_raw, &cyl_raw, &ico_raw));
+        }
+    }
     let shovel_raw = layer::shovel_mesh(&box_raw);
-    let gear_raw: Vec<Mesh> = (2..=10).map(|lv| town::gear_mesh(lv, &box_raw, &cyl_raw)).collect();
+    let gear_raw: Vec<Mesh> = (2..=5).map(|lv| town::gear_mesh(lv, &box_raw, &cyl_raw)).collect();
     let tent_raw = tent_mesh(&box_raw, &cone_raw);
     let person_raw = folk::person_mesh_list(&box_raw, &sphere_raw, &frost_raw, &cyl_raw);
     let fire_big_raw = fire::fire_bed_mesh(8, 16, &cyl_raw, &ico_raw);

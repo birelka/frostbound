@@ -101,7 +101,7 @@ fn dress(b: &mut MeshBuf, bm: &Mesh, ico: &Mesh, kind: Kind) {
     }
 }
 
-pub fn building_mesh(kind: Kind, bm: &Mesh, cone: &Mesh, cyl: &Mesh, ico: &Mesh) -> Mesh {
+pub fn building_mesh(kind: Kind, level: u32, bm: &Mesh, cone: &Mesh, cyl: &Mesh, ico: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
     let wood = c(WOOD[0], WOOD[1], WOOD[2]);
     let wood_d = c(WOOD_D[0], WOOD_D[1], WOOD_D[2]);
@@ -312,6 +312,25 @@ pub fn building_mesh(kind: Kind, bm: &Mesh, cone: &Mesh, cyl: &Mesh, ico: &Mesh)
         }
         _ => {}
     }
+    let lv = level.clamp(1, 5) as f32;
+    if lv >= 2.0 {
+        // Уровни выше первого получают металлические обвязки и более прочные углы.
+        let metal = c(STEEL[0], STEEL[1], STEEL[2]);
+        for k in 0..4 {
+            let a = TAU * k as f32 / 4.0;
+            b.sized(bm, Vec3::new(a.cos() * 3.45, 1.4, a.sin() * 3.45), Vec3::new(0.12, 2.8 * (0.7 + lv * 0.06), 0.12), metal);
+        }
+    }
+    if lv >= 4.0 {
+        // Каменные борта, стеклянные окна, трубы и фонари старших уровней.
+        b.sized(bm, Vec3::new(0.0, 4.25, -2.2), Vec3::new(4.8, 0.16, 0.16), c(STONE[0], STONE[1], STONE[2]));
+        b.sized(bm, Vec3::new(-2.9, 2.2, 2.4), Vec3::new(0.38, 3.8, 0.38), c(STEEL[0], STEEL[1], STEEL[2]));
+        b.sized(bm, Vec3::new(2.9, 2.5, -1.8), Vec3::new(0.34, 4.2, 0.34), c(STEEL[0], STEEL[1], STEEL[2]));
+        for k in 0..(lv as i32) {
+            let x = -2.0 + k as f32 * 1.0;
+            b.sized(bm, Vec3::new(x, 2.0, 3.05), Vec3::new(0.32, 0.32, 0.32), gold);
+        }
+    }
     dress(&mut b, bm, ico, kind);
     b.build()
 }
@@ -398,7 +417,7 @@ pub struct Pip(pub usize, pub usize);
 pub struct Alert(pub usize);
 #[derive(Component)]
 pub struct Tent(pub usize);
-/// Навесное оборудование дома по уровню (2..=10): ящики, бочки, фонари, дымовые трубы.
+/// Навесное оборудование дома по уровню (2..=5): ящики, бочки, фонари, дымовые трубы.
 /// Стоит по кругу у стен и с каждым уровнем прибавляется по единице.
 pub fn gear_mesh(level: usize, bm: &Mesh, cyl: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
@@ -450,9 +469,10 @@ pub fn update_levels(
     art: Res<Art>,
     s: Res<crate::Sess>,
     plots: Res<Plots>,
-    mut roots: Query<(Entity, &BuildingRoot, &mut Transform)>,
+    mut roots: Query<(Entity, &BuildingRoot, &mut Transform, &mut Mesh3d)>,
     gear_q: Query<Entity, With<Gear>>,
-    mut last: Local<([u32; 6], usize)>,
+    mut interior_q: Query<(&HouseBit, &mut Mesh3d), (With<HouseBit>, Without<BuildingRoot>)>,
+    mut last: Local<([u32; 9], usize)>,
 ) {
     let g = &s.game;
     let sig = (g.lvl, roots.iter().count());
@@ -463,10 +483,24 @@ pub fn update_levels(
     for e in &gear_q {
         commands.entity(e).despawn();
     }
-    for (root, br, mut tr) in &mut roots {
-        let Some(Kind::B(b)) = plots.slots.get(br.0).copied().flatten() else { continue };
-        let lv = g.lvl[b].clamp(1, 10) as usize;
-        tr.scale = Vec3::splat(1.0 + 0.03 * (lv as f32 - 1.0));
+    for (bit, mut mesh) in &mut interior_q {
+        if bit.kind != 0 { continue; }
+        let Some(kind) = plots.slots.get(bit.plot).copied().flatten() else { continue };
+        let code = super::kind_code(kind);
+        let lv = g.lvl[code].clamp(1, 5) as usize;
+        mesh.0 = art.m.interior[code * 5 + lv - 1].clone();
+    }
+    for (root, br, mut tr, mut mesh) in &mut roots {
+        let Some(kind) = plots.slots.get(br.0).copied().flatten() else { continue };
+        let code = super::kind_code(kind);
+        let lv = g.lvl[code].clamp(1, 5) as usize;
+        if g.construction.iter().any(|c| c.plot == br.0) {
+            tr.scale = Vec3::splat(0.55);
+            mesh.0 = art.m.building[code * 5].clone();
+            continue;
+        }
+        tr.scale = Vec3::splat(1.0 + 0.02 * (lv as f32 - 1.0));
+        mesh.0 = art.m.building[code * 5 + lv - 1].clone();
         if lv >= 2 {
             commands.entity(root).with_children(|par| {
                 par.spawn((Mesh3d(art.m.gear[lv - 2].clone()), MeshMaterial3d(art.solid.clone()), Transform::IDENTITY, Gear));
@@ -550,12 +584,13 @@ pub fn spawn_tents(commands: &mut Commands, art: &Art) {
     }
 }
 
-pub fn spawn_building(commands: &mut Commands, art: &Art, kind: Kind, i: usize) -> Entity {
+pub fn spawn_building(commands: &mut Commands, art: &Art, kind: Kind, i: usize, level: u32) -> Entity {
     let p = plot_pos(i);
     let idx = super::kind_code(kind);
+    let lv = level.clamp(1, 5) as usize;
     let root = commands
         .spawn((
-            Mesh3d(art.m.building[idx].clone()),
+            Mesh3d(art.m.building[idx * 5 + lv - 1].clone()),
             MeshMaterial3d(art.solid.clone()),
             Transform::from_xyz(p.x, 0.0, p.y).with_rotation(Quat::from_rotation_y(-p.y.atan2(p.x) + PI / 2.0)),
             BuildingRoot(i),
@@ -577,7 +612,7 @@ pub fn spawn_building(commands: &mut Commands, art: &Art, kind: Kind, i: usize) 
         }
         // интерьер: мебель, очаг, жильцы и свет изнутри (показываются в «разрезе»)
         par.spawn((
-            Mesh3d(art.m.interior[idx].clone()),
+            Mesh3d(art.m.interior[idx * 5 + lv - 1].clone()),
             MeshMaterial3d(art.solid.clone()),
             Transform::IDENTITY,
             Visibility::Hidden,
@@ -724,7 +759,8 @@ pub fn update_plots(
                 let (w, st) = super::kind_cost(g, k);
                 let ok = g.res[1] >= w && g.res[3] >= st && g.used() < g.capacity();
                 let idx = super::kind_code(k);
-                mesh.0 = art.m.building[idx].clone();
+                let lv = g.lvl[idx].clamp(1, 5) as usize;
+                mesh.0 = art.m.building[idx * 5 + lv - 1].clone();
                 mat.0 = if ok { art.ghost_ok.clone() } else { art.ghost_bad.clone() };
                 let p = plot_pos(i);
                 tr.translation = Vec3::new(p.x, 0.0, p.y);
@@ -768,7 +804,7 @@ pub fn update_tents(s: Res<Sess>, mut q: Query<(&Tent, &mut Visibility)>) {
     }
 }
 
-pub fn sync_buildings(mut commands: Commands, art: Res<Art>, mut plots: ResMut<Plots>) {
+pub fn sync_buildings(mut commands: Commands, art: Res<Art>, s: Res<crate::Sess>, mut plots: ResMut<Plots>) {
     for i in 0..N_PLOTS {
         if plots.slots[i] == plots.shown[i] {
             continue;
@@ -778,7 +814,8 @@ pub fn sync_buildings(mut commands: Commands, art: Res<Art>, mut plots: ResMut<P
         }
         plots.shown[i] = plots.slots[i];
         if let Some(k) = plots.slots[i] {
-            plots.ents[i] = Some(spawn_building(&mut commands, &art, k, i));
+            let lv = s.game.lvl[super::kind_code(k)].clamp(1, 5);
+            plots.ents[i] = Some(spawn_building(&mut commands, &art, k, i, lv));
         }
     }
 }
@@ -791,6 +828,13 @@ pub fn reconcile(s: Res<Sess>, mut plots: ResMut<Plots>, net: Res<crate::net::Ne
     if plots.slots.iter().flatten().count() > g.used() {
         plots.reset();
     }
+    for c in &g.construction {
+        if c.plot < N_PLOTS && plots.slots[c.plot].is_none() {
+            if let Some(kind) = crate::world::kind_from_code(c.kind) {
+                plots.slots[c.plot] = Some(kind);
+            }
+        }
+    }
     for b in 0..6 {
         while plots.count(Kind::B(b)) < g.count[b] as usize {
             let Some(i) = plots.first_free(g) else { break };
@@ -800,6 +844,14 @@ pub fn reconcile(s: Res<Sess>, mut plots: ResMut<Plots>, net: Res<crate::net::Ne
     while plots.count(Kind::Chapel) < g.chapel as usize {
         let Some(i) = plots.first_free(g) else { break };
         plots.slots[i] = Some(Kind::Chapel);
+    }
+    while plots.count(Kind::Store) < g.stores as usize {
+        let Some(i) = plots.first_free(g) else { break };
+        plots.slots[i] = Some(Kind::Store);
+    }
+    while plots.count(Kind::Barn) < g.barns as usize {
+        let Some(i) = plots.first_free(g) else { break };
+        plots.slots[i] = Some(Kind::Barn);
     }
 }
 

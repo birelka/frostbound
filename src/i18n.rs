@@ -183,6 +183,11 @@ static TABLE: &[(&str, &str, &str, &str)] = &[
     ("лечит больных", "treats the sick", "heilt Kranke", "лікує хворих"),
     ("Склад", "Storage", "Lager", "Склад"),
     ("Амбар", "Granary", "Getreidespeicher", "Комора"),
+    ("Очередь строительства", "Construction queue", "Bauliste", "Черга будівництва"),
+    ("{0} · участок {1}: остаток {2} ч", "{0} · plot {1}: {2} h remaining", "{0} · Grundstück {1}: noch {2} h", "{0} · ділянка {1}: залишилось {2} год"),
+    ("здание строится", "building under construction", "Gebäude in Bau", "будівля будується"),
+    ("остаток {0} ч", "{0} h remaining", "noch {0} h", "залишилось {0} год"),
+    ("Улучшить наружный вид и интерьер", "Upgrade exterior and interior", "Außen- und Innenausbau verbessern", "Покращити фасад і інтер'єр"),
     ("Добываемое теперь где-то помещается", "There is room now for what we bring in", "Was wir hereinbringen, hat jetzt Platz", "Здобуте тепер має де розміститись"),
     ("Зерно под замком: налёт унесёт меньше", "Grain under lock: a raid carries off less", "Korn unter Schloss: ein Angriff trägt weniger weg", "Зерно під замком: наліт забере менше"),
     // --- ресурсы, тепло, улучшения ---
