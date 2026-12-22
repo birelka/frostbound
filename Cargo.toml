@@ -1,6 +1,6 @@
 [package]
 name = "frostbound"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 description = "3D градостроительная выживалка в духе Frostpunk на Rust и Bevy: город держится на одном генераторе-костре, вся графика процедурная"
 license = "MIT"
