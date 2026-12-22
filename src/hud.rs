@@ -792,6 +792,19 @@ fn stats_card(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>) {
         {
             cmds.push(Cmd::Wall);
         }
+        let fired = g.fires.iter().filter(|f| **f).count();
+        let fok = fired < sim::FIRE_SLOTS && afford(g, sim::FIRE_COST);
+        let ftip = trf(
+            "Костёр в кольце вокруг генератора. Соседние костры стакаются: цепочка из трёх костров даёт лагерь и открывает новое кольцо городских участков. Тепло: +{0}°C за костёр в цепочке (не больше четырёх).",
+            &[format!("{:.1}", sim::FIRE_WARM)],
+        );
+        if ui
+            .add_enabled(fok, egui::Button::new(trf("Костёр · {0} ({1}/{2})", &[cost_short(sim::FIRE_COST), fired.to_string(), sim::FIRE_SLOTS.to_string()])))
+            .on_hover_text(ftip)
+            .clicked()
+        {
+            cmds.push(Cmd::Fire);
+        }
         ui.label(small(format!("{} {:.0} · {}: {}", tr("Налёт: сила"), g.next_raid_force(), tr("оружие мастерской"), g.arms)));
     });
 }

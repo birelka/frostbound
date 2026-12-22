@@ -27,6 +27,12 @@ pub struct FireLight {
 pub struct Glow(pub u8, pub f32);
 #[derive(Component)]
 pub struct Core;
+/// Пламя и свет принадлежат костру-лагерю, а не генератору: горят даже при погасшем генераторе.
+#[derive(Component)]
+pub struct Camp;
+/// Слот костра вокруг генератора: скрыт, пока костёр не построен.
+#[derive(Component)]
+pub struct FireSlot(pub usize);
 #[derive(Component)]
 pub struct Particle {
     pub vel: Vec3,
@@ -301,11 +307,79 @@ pub fn spawn_fire(
     ));
 }
 
+/// Кольцо слотов костров вокруг генератора: между кольцами участков (r=24.75),
+/// ничего не строится и не растёт. Построенный костёр загорается; соседние костры
+/// стакаются в цепочку, цепочка из трёх и больше выглядит крупнее — это лагерь.
+pub fn spawn_fire_slots(commands: &mut Commands, art: &Art, rng: &mut Rng) {
+    for i in 0..sim::FIRE_SLOTS {
+        let a = TAU * i as f32 / sim::FIRE_SLOTS as f32 + 0.39;
+        let p = Vec3::new(a.cos() * 24.75, 0.0, a.sin() * 24.75);
+        let scale = 0.55;
+        commands
+            .spawn((Transform::from_translation(p), Visibility::Hidden, FireSlot(i)))
+            .with_children(|par| {
+                par.spawn((
+                    Mesh3d(art.m.fire_bed[1].clone()),
+                    MeshMaterial3d(art.solid.clone()),
+                    Transform::from_rotation(Quat::from_rotation_y(rng.f() * TAU)).with_scale(Vec3::splat(scale)),
+                ));
+                for k in 0..3 {
+                    let fa = TAU * k as f32 / 3.0 + rng.f();
+                    let off = if k == 0 { 0.0 } else { rng.range(0.2, 0.8) * scale };
+                    let h = if k == 0 { 3.4 } else { rng.range(1.5, 2.4) } * scale;
+                    let w = if k == 0 { 1.3 } else { rng.range(0.55, 0.95) } * scale;
+                    par.spawn((
+                        Mesh3d(art.m.flame.clone()),
+                        MeshMaterial3d(if k % 2 == 0 { art.flame_core.clone() } else { art.flame.clone() }),
+                        Transform::from_xyz(fa.cos() * off, 0.45 * scale, fa.sin() * off),
+                        bevy::light::NotShadowCaster,
+                        Camp,
+                        Flame { phase: rng.f() * TAU, base: w, tall: h },
+                    ));
+                }
+                par.spawn((
+                    PointLight {
+                        color: c(255, 168, 82),
+                        intensity: 26_000.0,
+                        range: 26.0,
+                        radius: 0.8,
+                        shadow_maps_enabled: false,
+                        ..default()
+                    },
+                    Transform::from_xyz(0.0, 1.5 * scale, 0.0),
+                    FireLight { base: 26_000.0, generator: false },
+                    Camp,
+                ));
+            });
+    }
+}
+
+/// Видимость и размер костров: построенный костёр горит сам по себе, цепочки из
+/// трёх и больше раздуваются — лагерь видно сразу.
+pub fn update_fire_slots(s: Res<Sess>, mut q: Query<(&FireSlot, &mut Visibility, &mut Transform)>) {
+    let g = &s.game;
+    for (slot, mut v, mut tr) in &mut q {
+        let i = slot.0;
+        let on = g.fires.get(i).copied().unwrap_or(false);
+        *v = if on { Visibility::Visible } else { Visibility::Hidden };
+        if on {
+            let mut n = 0;
+            let mut j = i;
+            while n < sim::FIRE_SLOTS && g.fires.get(j) == Some(&true) {
+                n += 1;
+                j = (j + 1) % sim::FIRE_SLOTS;
+            }
+            let k = if n >= 3 { 1.3 + 0.06 * (n - 3).min(3) as f32 } else { 1.0 + 0.12 * (n - 1) as f32 };
+            tr.scale = Vec3::splat(k);
+        }
+    }
+}
+
 pub fn update_fire(
     s: Res<Sess>,
     time: Res<Time>,
-    mut flames: Query<(&Flame, &mut Transform), Without<Glow>>,
-    mut lights: Query<(&FireLight, &mut PointLight)>,
+    mut flames: Query<(&Flame, &mut Transform, Option<&Camp>), Without<Glow>>,
+    mut lights: Query<(&FireLight, &mut PointLight, Option<&Camp>)>,
     mut glow: Query<(&mut Glow, &mut Transform, &mut MeshMaterial3d<StandardMaterial>), Without<Flame>>,
     core: Query<&mut MeshMaterial3d<StandardMaterial>, (With<Core>, Without<Glow>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -317,18 +391,24 @@ pub fn update_fire(
     let warm = ((g.t_in + 45.0) / 55.0).clamp(0.1, 1.0) as f32;
     let heat = g.heat as f32;
 
-    for (f, mut tr) in &mut flames {
+    for (f, mut tr, camp) in &mut flames {
         let flick = 1.0 + 0.17 * (t * 8.5 + f.phase).sin() + 0.09 * (t * 19.0 + f.phase * 2.1).sin();
-        let live = if lit { 1.0 } else { 0.0 };
+        let live = if lit || camp.is_some() { 1.0 } else { 0.0 };
         tr.scale = Vec3::new(f.base * flick * live, f.tall * flick * live, f.base * flick * live);
         tr.rotation = Quat::from_rotation_y(t * 1.6 + f.phase);
         tr.translation.y = 0.45 + 0.06 * (t * 6.0 + f.phase).sin();
     }
-    for (l, mut pl) in &mut lights {
+    for (l, mut pl, camp) in &mut lights {
         let flick = 1.0 + 0.1 * (t * 7.3).sin() + 0.06 * (t * 17.1).sin();
-        let k = if lit { if l.generator { 0.4 + heat * 0.3 } else { 1.0 } } else { 0.004 };
+        let k = if lit {
+            if l.generator { 0.4 + heat * 0.3 } else { 1.0 }
+        } else if camp.is_some() {
+            1.0
+        } else {
+            0.004
+        };
         pl.intensity = l.base * k * flick;
-        pl.color = if lit { c(255, 168 - (heat * 8.0) as u8, 82) } else { c(120, 90, 70) };
+        pl.color = if lit || camp.is_some() { c(255, 168 - (heat * 8.0) as u8, 82) } else { c(120, 90, 70) };
     }
     let target = 11.0 + 15.0 * warm;
     for (mut gl, mut tr, mat) in &mut glow {

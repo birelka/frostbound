@@ -13,7 +13,7 @@ pub mod nodes;
 pub mod town;
 
 pub use fauna::animals;
-pub use fire::{emit, particles, update_fire};
+pub use fire::{emit, particles, update_fire, update_fire_slots};
 pub use folk::{Assembly, assemblies, citizens};
 pub use nature::{billboards, sky_light, snow, window_lights};
 pub use layer::{cleaners, footprints, snow_layer};
@@ -91,7 +91,7 @@ pub fn plot_pos(i: usize) -> Vec2 {
     Vec2::new(a.cos(), a.sin()) * RADII[r]
 }
 pub fn ring_unlocked(g: &frostbound::sim::Game, ring: usize) -> bool {
-    g.insul >= frostbound::sim::RINGS[ring].1
+    g.insul >= frostbound::sim::RINGS[ring].1 || g.camps >= ring as u32
 }
 
 pub fn kind_code(k: Kind) -> usize {
@@ -563,6 +563,7 @@ pub fn setup(
     spawn_nature(&mut commands, &mut meshes, &art, &mut rng, &mut blocks, Some(&mut world_nodes));
     spawn_snow(&mut commands, &mut meshes, &art, &mut rng);
     fire::spawn_fire(&mut commands, &art, &mut meshes, &mut blocks, &mut rng);
+    fire::spawn_fire_slots(&mut commands, &art, &mut rng);
     nodes::spawn_ores(&mut commands, &mut meshes, &art, &mut blocks, &mut rng, &mut world_nodes);
     fauna::spawn_fauna(&mut commands, &mut meshes, &art, &mut rng);
     insects::spawn_insects(&mut commands, &mut meshes, &art, &mut rng);

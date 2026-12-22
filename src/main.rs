@@ -311,6 +311,14 @@ fn main() {
             game.tick();
         }
     }
+    // FB_FIRES=k — сразу разжечь k костров в слотах (для кадров костров-лагерей)
+    if let Some(k) = std::env::var("FB_FIRES").ok().and_then(|v| v.parse::<usize>().ok()) {
+        game.res[1] = 300.0;
+        game.res[3] = 40.0;
+        for _ in 0..k {
+            game.apply(sim::Cmd::Fire);
+        }
+    }
     let exit_at = std::env::var("FB_EXIT_AT").ok().and_then(|v| v.parse::<f32>().ok());
     let cam_path = std::env::var("FB_CAM_PATH").map(|v| parse_cam_path(&v)).unwrap_or_else(|_| CamPath(Vec::new()));
     let window_size = std::env::var("FB_WINDOW")
@@ -400,6 +408,7 @@ fn main() {
                 world::insects,
                 world::update_levels,
                 world::update_walls,
+                world::update_fire_slots.after(world::update_fire),
                 world::update_mist.after(world::sky_light),
                 cine::tick.before(camera),
                 cine::watch.after(world::reconcile),

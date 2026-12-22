@@ -60,6 +60,13 @@ pub const UPGRADES: [(&str, f64, f64); 3] = [
 /// (участков в кольце, уровень утепления для открытия)
 pub const RINGS: [(usize, u32); 4] = [(6, 0), (10, 1), (14, 3), (18, 5)];
 pub const STORMS: [f64; 5] = [8.0, 18.0, 28.0, 38.0, 48.0]; // день начала, каждая буря 3 дня
+/// Слоты костров вокруг генератора: соседние занятые слоты образуют цепочку.
+/// Девять слотов — ровно три цепочки по три, то есть три лагеря.
+pub const FIRE_SLOTS: usize = 9;
+/// Цена одного костра (дерево, сталь).
+pub const FIRE_COST: (f64, f64) = (14.0, 2.0);
+/// Тепло за каждую костёр в самой длинной цепочке (не больше четырёх): °C поверх генератора.
+pub const FIRE_WARM: f64 = 1.2;
 
 pub struct Spec {
     pub wood: f64,
@@ -95,6 +102,9 @@ pub enum Cmd {
     LevelUp(usize),
     /// Построить оборонительное укрепление.
     Wall,
+    /// Костёр: встаёт в ближайший свободный слот вокруг генератора; соседние слоты
+    /// стакаются в цепочку, цепочка из трёх и больше костров даёт лагерь.
+    Fire,
     /// Склад: поднимает предел запаса по всем ресурсам.
     Store,
     /// Амбар: налёт уносит куда меньше еды.
@@ -212,6 +222,10 @@ pub struct Game {
     pub builds: Vec<(u8, f64)>,
     /// Оборонительные укрепления по кругу города.
     pub walls: u32,
+    /// Занята ли костровая позиция вокруг генератора: соседние занятые слоты образуют цепочку.
+    pub fires: Vec<bool>,
+    /// Лагеря (цепочки из трёх и больше костров): открывают новые кольца участков.
+    pub camps: u32,
     /// Склады: каждый поднимает предел запаса, всё сверх предела добывается впустую.
     pub stores: u32,
     /// Амбары: прорвавшийся налёт уносит куда меньше еды.
@@ -290,6 +304,8 @@ impl Game {
             lvl: [1; 6],
             builds: vec![],
             walls: 0,
+            fires: vec![false; FIRE_SLOTS],
+            camps: 0,
             stores: 0,
             barns: 0,
             spill: 0,
@@ -572,6 +588,49 @@ impl Game {
     pub fn next_raid_force(&self) -> f64 {
         Self::raid_force(self.last_raid + RAID_EVERY)
     }
+    /// Самая длинная цепочка соседних (с учётом перехода через кольцо) костров:
+    /// стак даёт городу дополнительное тепло.
+    pub fn fire_stack(&self) -> usize {
+        let n = self.fires.len();
+        if n == 0 {
+            return 0;
+        }
+        let mut best = 0;
+        let mut run = 0;
+        for i in 0..2 * n {
+            if self.fires[i % n] {
+                run += 1;
+                best = best.max(run);
+            } else {
+                run = 0;
+            }
+        }
+        best.min(n)
+    }
+
+    /// Лагеря: цепочки из трёх и больше костров. Лагерь открывает новое кольцо участков.
+    pub fn fire_camps(&self) -> u32 {
+        let n = self.fires.len();
+        let mut seen = vec![false; n];
+        let mut camps = 0;
+        for i in 0..n {
+            if !self.fires[i] || seen[i] {
+                continue;
+            }
+            let mut len = 0;
+            let mut j = i;
+            while self.fires[j] && !seen[j] {
+                seen[j] = true;
+                len += 1;
+                j = (j + 1) % n;
+            }
+            if len >= 3 {
+                camps += 1;
+            }
+        }
+        camps as u32
+    }
+
     fn pay(&mut self, (wood, steel): (f64, f64)) -> bool {
         if self.res[1] >= wood && self.res[3] >= steel {
             self.res[1] -= wood;
@@ -626,6 +685,17 @@ impl Game {
                 if self.pay(self.wall_cost()) {
                     self.walls += 1;
                     self.note("Построено укрепление: защита города {0} из 16.", &[self.walls.to_string()]);
+                }
+            }
+            Cmd::Fire if self.fires.iter().any(|f| !*f) => {
+                if self.pay(FIRE_COST) {
+                    let i = self.fires.iter().position(|f| !*f).unwrap_or(0);
+                    self.fires[i] = true;
+                    self.camps = self.fire_camps();
+                    self.note(
+                        "Костёр горит: слот {0} из {1}; лагеря: {2} — цепочки костров греют город и открывают новые кольца участков.",
+                        &[(i + 1).to_string(), FIRE_SLOTS.to_string(), self.camps.to_string()],
+                    );
                 }
             }
             Cmd::Store if self.stores + self.queued(STORE_CODE) < MAX_STORES => {
@@ -790,7 +860,7 @@ impl Game {
             self.res[0] = 0.0;
         }
         let bonus = if self.fuel_ok { HEAT_BONUS[self.heat] } else { 0.0 };
-        self.t_in = self.t_out + bonus + 4.0 * self.insul as f64;
+        self.t_in = self.t_out + bonus + 4.0 * self.insul as f64 + FIRE_WARM * self.fire_stack().min(4) as f64;
 
         // производство: всё, что не влезло в склад, добывается впустую
         let mut spill = 0u8;
@@ -1256,6 +1326,7 @@ impl Game {
                 .chain(self.work.iter().map(|v| v.to_string()))
                 .chain(self.up.iter().map(|v| (*v as u8).to_string()))
                 .chain(self.lvl.iter().map(|v| v.to_string()))
+                .chain(self.fires.iter().map(|v| (*v as u8).to_string()))
                 .collect(),
         );
         let misc = join(
@@ -1275,6 +1346,7 @@ impl Game {
                 self.walls as u64,
                 self.stores as u64,
                 self.barns as u64,
+                self.camps as u64,
             ]
             .iter()
             .map(|v| v.to_string())
@@ -1293,7 +1365,7 @@ impl Game {
         let nums: Vec<f64> = parts[0].split(' ').filter_map(|v| v.parse().ok()).collect();
         let arrs: Vec<f64> = parts[1].split(' ').filter_map(|v| v.parse().ok()).collect();
         let misc: Vec<u64> = parts[2].split(' ').filter_map(|v| v.parse().ok()).collect();
-        if nums.len() < 13 || (nums.len() - 13) % 2 != 0 || arrs.len() != 4 + 6 + 6 + 3 + 6 || misc.len() != 15 {
+        if nums.len() < 13 || (nums.len() - 13) % 2 != 0 || arrs.len() != 4 + 6 + 6 + 3 + 6 + FIRE_SLOTS || misc.len() != 16 {
             return false;
         }
         self.ticks = nums[0] as u64;
@@ -1322,6 +1394,9 @@ impl Game {
         for i in 0..6 {
             self.lvl[i] = (arrs[19 + i] as u32).clamp(1, MAX_LVL);
         }
+        for i in 0..FIRE_SLOTS {
+            self.fires[i] = arrs[25 + i] > 0.5;
+        }
         self.chapel = misc[0] as u32;
         self.heat = (misc[1] as usize).min(3);
         self.insul = misc[2] as u32;
@@ -1341,6 +1416,7 @@ impl Game {
         self.walls = misc[12] as u32;
         self.stores = (misc[13] as u32).min(MAX_STORES);
         self.barns = (misc[14] as u32).min(MAX_BARNS);
+        self.camps = misc[15] as u32;
         self.builds.clear();
         for p in nums[13..].chunks(2) {
             self.builds.push((p[0] as u8, self.hour + p[1].max(0.0)));
@@ -1365,6 +1441,7 @@ impl Cmd {
             Cmd::Explore(i) => format!("E {i}"),
             Cmd::LevelUp(b) => format!("L {b}"),
             Cmd::Wall => "W".into(),
+            Cmd::Fire => "F".into(),
             Cmd::Store => "C".into(),
             Cmd::Barn => "N".into(),
             Cmd::Upgrade(i) => format!("U {i}"),
@@ -1387,6 +1464,7 @@ impl Cmd {
             "E" => Cmd::Explore(n()? as i32),
             "L" => Cmd::LevelUp(n()? as usize),
             "W" => Cmd::Wall,
+            "F" => Cmd::Fire,
             "C" => Cmd::Store,
             "N" => Cmd::Barn,
             "U" => Cmd::Upgrade(n()? as usize),
@@ -1462,9 +1540,44 @@ mod net_tests {
     }
     #[test]
     fn cmd_roundtrip() {
-        for c in [Cmd::Assign(2, -5), Cmd::Build(3), Cmd::Chapel, Cmd::Heat(2), Cmd::Ignite, Cmd::Explore(-1), Cmd::Explore(7), Cmd::LevelUp(2), Cmd::Wall, Cmd::Store, Cmd::Barn, Cmd::Upgrade(1), Cmd::Insulate, Cmd::Overtime, Cmd::Soup, Cmd::Auto] {
+        for c in [Cmd::Assign(2, -5), Cmd::Build(3), Cmd::Chapel, Cmd::Heat(2), Cmd::Ignite, Cmd::Explore(-1), Cmd::Explore(7), Cmd::LevelUp(2), Cmd::Wall, Cmd::Fire, Cmd::Store, Cmd::Barn, Cmd::Upgrade(1), Cmd::Insulate, Cmd::Overtime, Cmd::Soup, Cmd::Auto] {
             let d = Cmd::decode(&c.encode()).unwrap();
             assert_eq!(c.encode(), d.encode());
         }
+    }
+    #[test]
+    fn fire_chains_make_camps() {
+        let mut g = Game::new();
+        g.res[1] = 500.0;
+        g.res[3] = 50.0;
+        for _ in 0..3 {
+            g.apply(Cmd::Fire);
+        }
+        assert_eq!(g.fires.iter().filter(|f| **f).count(), 3);
+        assert_eq!(g.fire_stack(), 3);
+        assert_eq!(g.camps, 1);
+        // одиночный костёр лагерём не считается
+        let mut h = Game::new();
+        h.res[3] = 10.0;
+        h.apply(Cmd::Fire);
+        assert_eq!(h.camps, 0);
+        assert_eq!(h.fire_stack(), 1);
+        // цепочка через замыкание кольца тоже стакается
+        let mut w = Game::new();
+        w.res[3] = 10.0;
+        w.fires[0] = true;
+        w.fires[FIRE_SLOTS - 1] = true;
+        assert_eq!(w.fire_stack(), 2);
+        assert_eq!(w.fire_camps(), 0);
+        // снимок переносит слоты и лагеря
+        let mut k = Game::new();
+        assert!(k.decode(&g.encode()));
+        assert_eq!(k.fires, g.fires);
+        assert_eq!(k.camps, g.camps);
+        // без стали костёр не встаёт
+        let mut m = Game::new();
+        m.res[3] = 0.0;
+        m.apply(Cmd::Fire);
+        assert!(!m.fires.iter().any(|f| *f));
     }
 }
