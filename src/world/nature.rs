@@ -1,4 +1,4 @@
-//! Зимняя природа: снежный рельеф, хвойный лес, кусты, камни, небо, снегопад и суточный свет.
+//! Зимняя природа: снежный рельеф, хвойный лес, кусты, камни, трава, небо, снегопад и суточный свет.
 use super::geom::*;
 use super::{Art, CLEAR_R, FOREST_R, RADII};
 use crate::{Hud, Rng, Sess};
@@ -7,6 +7,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::Face;
 use frostbound::sim;
 use std::f32::consts::{PI, TAU};
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const GROUND_SIZE: f32 = 640.0;
 const SNOW_HI: [u8; 3] = [236, 243, 253];
@@ -27,21 +29,43 @@ fn mix3(a: [u8; 3], b: [u8; 3], t: f32) -> Color {
     )
 }
 
-/// Высота наста: площадка города плоско, за ней — дюны, гряды и ложбины.
+/// Мировое семя: каждое приложение стартует с новым рельефом и новым лесом.
+pub fn world_seed() -> u64 {
+    static S: OnceLock<u64> = OnceLock::new();
+    *S.get_or_init(|| {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+        nanos.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x2545_F491_4F6C_DD1D | 1
+    })
+}
+
+/// Смещения шумового поля и размах рельефа от мирового семени: у каждой партии свои дюны и гряды.
+fn relief() -> (f32, f32, f32) {
+    static R: OnceLock<(f32, f32, f32)> = OnceLock::new();
+    *R.get_or_init(|| {
+        let s = world_seed();
+        let f = |k: u32| ((s >> k) & 0xFFF) as f32 / 4096.0;
+        (f(0) * 130.0, f(11) * 130.0, 0.78 + f(23) * 0.55)
+    })
+}
+
+/// Высота наста: площадка города плоско, за ней — дюны, гряды, широкие валуны и ложбины.
 pub fn terrain_h(x: f32, z: f32) -> f32 {
+    let (ox, oz, amp) = relief();
     let r = ops::hypot(x, z);
     let t = sstep((r - CLEAR_R) / 26.0);
-    let dune = (fbm(x * 0.0085 + 11.0, z * 0.0085 + 5.0) - 0.5) * 11.0;
-    let ridge = 1.0 - (fbm(x * 0.016 + 31.0, z * 0.016 + 17.0) - 0.5).abs() * 2.0;
+    let dune = (fbm(x * 0.0085 + 11.0 + ox, z * 0.0085 + 5.0 + oz) - 0.5) * 12.0 * amp;
+    let ridge = 1.0 - (fbm(x * 0.016 + 31.0 + oz, z * 0.016 + 17.0 + ox) - 0.5).abs() * 2.0;
+    let swell = (fbm(x * 0.0038 + 53.0 + ox, z * 0.0038 + 29.0 + oz) - 0.5) * 8.5 * amp;
     let drift = (fbm(x * 0.05 + 2.0, z * 0.05 + 9.0) - 0.5) * 2.2;
-    (dune + ridge * ridge * 6.5 - 1.6 + drift) * t
+    (dune + ridge * ridge * 7.0 * amp + swell - 1.6 + drift) * t
 }
 
 
 /// Цвет земли в точке без учёта склона: нужен слою снега, чтобы по краю он сливался с землёй.
 pub fn ground_tint(x: f32, z: f32) -> Color {
+    let (ox, oz, _) = relief();
     let r = ops::hypot(x, z);
-    let grain = fbm(x * 0.06 + 4.0, z * 0.06 + 1.0);
+    let grain = fbm(x * 0.06 + 4.0 + ox, z * 0.06 + 1.0 + oz);
     let base = mix3(SNOW_LO, SNOW_HI, grain * 0.85 + 0.15);
     let town = 1.0 - sstep((r - 26.0) / 24.0);
     let mut road = 0.0f32;
@@ -56,6 +80,7 @@ pub fn ground_tint(x: f32, z: f32) -> Color {
 
 pub fn ground_mesh() -> Mesh {
     let segs = 156u32;
+    let (ox, oz, _) = relief();
     let half = GROUND_SIZE / 2.0;
     let step = GROUND_SIZE / segs as f32;
     let n = (segs + 1) as usize;
@@ -78,7 +103,7 @@ pub fn ground_mesh() -> Mesh {
             uv.push([x / 9.0, z / 9.0]);
 
             let r = ops::hypot(x, z);
-            let grain = fbm(x * 0.06 + 4.0, z * 0.06 + 1.0);
+            let grain = fbm(x * 0.06 + 4.0 + ox, z * 0.06 + 1.0 + oz);
             let mut base = mix3(SNOW_LO, SNOW_HI, grain * 0.85 + 0.15);
             let town = 1.0 - sstep((r - 26.0) / 24.0);
             let mut road = 0.0f32;
@@ -128,10 +153,11 @@ const NEEDLE: [[u8; 3]; 4] = [[22, 46, 42], [28, 56, 50], [18, 40, 38], [34, 62,
 const TRUNK: [u8; 3] = [56, 44, 38];
 const TREE_SNOW: [u8; 3] = [238, 245, 254];
 
-/// Ель: ярусы конусов, на каждом — снежная шапка.
-pub fn spruce_mesh(variant: usize, cone: &Mesh, cyl: &Mesh) -> Mesh {
+/// Ель: ярусы конусов с настоящими ветками-лапами на нижних ярусах и снежными шапками.
+pub fn spruce_mesh(variant: usize, cone: &Mesh, cyl: &Mesh, box_m: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
     let needle = mix3(NEEDLE[variant % 4], NEEDLE[(variant + 1) % 4], 0.35);
+    let dark = needle.mix(&c(8, 16, 15), 0.4);
     let snow = c(TREE_SNOW[0], TREE_SNOW[1], TREE_SNOW[2]);
     let trunk = c(TRUNK[0], TRUNK[1], TRUNK[2]);
     let tiers: &[(f32, f32, f32)] = match variant {
@@ -147,6 +173,28 @@ pub fn spruce_mesh(variant: usize, cone: &Mesh, cyl: &Mesh) -> Mesh {
     let snow_d = snow.mix(&c(150, 178, 214), 0.35);
     for (k, &(r, h, y)) in tiers.iter().enumerate() {
         b.add(cone, Transform::from_xyz(0.0, y, 0.0).with_scale(Vec3::new(r * 2.0, h, r * 2.0)), needle);
+        // нижние ярусы читаются только если у них есть ветки: конус сам по себе выглядит гладким
+        if k < 3 {
+            let n = 5 + (hash(k as i32 * 3 + 1, variant as i32 * 13 + 7) * 2.0) as usize;
+            for i in 0..n {
+                let a = TAU * i as f32 / n as f32 + variant as f32 * 0.7 + k as f32 * 0.31
+                    + hash(i as i32 * 7 + 3, variant as i32 * 31 + k as i32) * 0.55;
+                let droop = 0.8 + hash(k as i32 * 11 + i as i32, variant as i32 * 17 + 5) * 0.45;
+                let w = r * 0.13 + 0.045;
+                let root = Vec3::new(a.cos() * r * 0.18, y + h * 0.3, a.sin() * r * 0.18);
+                let tip = Vec3::new(a.cos() * r * 1.24, y - h * 0.2 * droop, a.sin() * r * 1.24);
+                strut(&mut b, box_m, root, tip, w, dark);
+                // снег ложится на верхнюю грань лапы
+                strut(
+                    &mut b,
+                    box_m,
+                    root + Vec3::new(0.0, w * 0.55, 0.0),
+                    tip + Vec3::new(0.0, w * 0.6, 0.0),
+                    w * 0.55,
+                    snow,
+                );
+            }
+        }
         let last = k + 1 == tiers.len();
         // нижние лапы горизонтальнее верхних, поэтому держат пласт толще
         let hold = (1.0 - k as f32 * 0.16) * (0.78 + hash(k as i32, variant as i32 * 13 + 5) * 0.44);
@@ -202,19 +250,115 @@ pub fn stump_mesh(cyl: &Mesh, disc: &Mesh, box_m: &Mesh, ico: &Mesh) -> Mesh {
     b.build()
 }
 
-pub fn bush_mesh(variant: usize, ico: &Mesh) -> Mesh {
+/// Куст: снежные комья, из которых торят веточки; третий вариант — ягодный.
+pub fn bush_mesh(variant: usize, ico: &Mesh, box_m: &Mesh) -> Mesh {
     let mut b = MeshBuf::new();
-    let twig = if variant == 0 { c(58, 62, 54) } else { c(74, 62, 50) };
+    let twig = match variant {
+        0 => c(58, 62, 54),
+        1 => c(74, 62, 50),
+        _ => c(66, 52, 44),
+    };
+    let dark = twig.mix(&c(30, 26, 22), 0.4);
     let snow = c(TREE_SNOW[0], TREE_SNOW[1], TREE_SNOW[2]);
+    let berry = c(178, 52, 46);
     let blobs: &[(f32, f32, f32, f32)] = if variant == 0 {
         &[(0.0, 0.45, 0.0, 1.05), (0.62, 0.34, 0.24, 0.78), (-0.55, 0.36, -0.3, 0.82), (0.1, 0.3, -0.62, 0.66)]
-    } else {
+    } else if variant == 1 {
         &[(0.0, 0.36, 0.0, 0.9), (-0.5, 0.3, 0.35, 0.7), (0.5, 0.28, -0.3, 0.68)]
+    } else {
+        &[(0.0, 0.4, 0.0, 0.85), (0.55, 0.3, 0.3, 0.66), (-0.5, 0.28, -0.25, 0.62), (0.15, 0.26, -0.55, 0.55)]
     };
-    for &(x, y, z, s) in blobs {
-        b.at(ico, Vec3::new(x, y, z), twig);
+    for (bi, &(x, y, z, s)) in blobs.iter().enumerate() {
+        let at = Vec3::new(x, y, z);
         b.add(ico, Transform::from_xyz(x, y, z).with_scale(Vec3::splat(s * 1.9)), twig);
-        b.add(ico, Transform::from_xyz(x, y + s * 0.42, z).with_scale(Vec3::new(s * 1.75, s * 1.05, s * 1.75)), snow);
+        // веточки прошивают снежную шапку и торчат в стороны
+        let n = 4 + bi % 2;
+        for i in 0..n {
+            let a = TAU * i as f32 / n as f32 + hash(bi as i32 * 7 + i as i32, variant as i32 * 19 + 3) * 1.3;
+            let el = 0.5 + hash(i as i32 * 11 + 5, bi as i32 * 23 + variant as i32) * 0.8;
+            let dir = Vec3::new(a.cos(), el, a.sin()).normalize_or_zero();
+            strut(&mut b, box_m, at, at + dir * s * 1.4, 0.045 + s * 0.04, dark);
+        }
+        if variant == 2 {
+            // ягоды сидят по краю кроны, снег на ягодном кусте тоньше
+            for i in 0..7 {
+                let a = TAU * i as f32 / 7.0 + hash(i as i32 * 13 + bi as i32, variant as i32 * 29) * 0.9;
+                let el = -0.25 + hash(i as i32 * 17 + 3, bi as i32 * 31 + 7) * 1.0;
+                let dir = Vec3::new(a.cos(), el, a.sin()).normalize_or_zero();
+                let br = 0.11 + hash(i as i32 * 19, bi as i32 * 3 + 1) * 0.07;
+                b.rot(
+                    ico,
+                    at + dir * s * 1.0 + Vec3::new(0.0, s * 0.12, 0.0),
+                    Vec3::splat(br),
+                    Quat::IDENTITY,
+                    if i % 3 == 0 { berry.mix(&dark, 0.35) } else { berry },
+                );
+            }
+            b.add(
+                ico,
+                Transform::from_xyz(x, y + s * 0.34, z).with_scale(Vec3::new(s * 1.45, s * 0.72, s * 1.45)),
+                snow,
+            );
+        } else {
+            b.add(
+                ico,
+                Transform::from_xyz(x, y + s * 0.42, z).with_scale(Vec3::new(s * 1.75, s * 1.05, s * 1.75)),
+                snow,
+            );
+        }
+    }
+    b.build()
+}
+
+/// Камешки: мелкие угловатые валуны с инеевой пылью — россыпь по поляне и краю леса.
+pub fn pebble_mesh(variant: usize, ico: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let stones: [[u8; 3]; 3] = [[104, 110, 122], [84, 90, 102], [118, 121, 130]];
+    let st = stones[variant % 3];
+    let snow = c(TREE_SNOW[0], TREE_SNOW[1], TREE_SNOW[2]);
+    let n = 2 + variant % 2;
+    for i in 0..n {
+        let h1 = hash(i as i32 * 11 + variant as i32 * 7, 91);
+        let h2 = hash(i as i32 * 13 + 5, variant as i32 * 3 + 17);
+        let s = 0.55 + h1 * 0.75;
+        let p = Vec3::new((h1 - 0.5) * 1.15, 0.1 + h2 * 0.12, (h2 - 0.5) * 1.15);
+        b.rot(
+            ico,
+            p,
+            Vec3::new(s * 1.7, s * 1.05, s * 1.45),
+            Quat::from_euler(EulerRot::YXZ, h1 * TAU, h2 * 0.5, h1 * 0.3),
+            c(st[0], st[1], st[2]),
+        );
+        if i == 0 {
+            b.rot(
+                ico,
+                p + Vec3::new(0.0, s * 0.4, 0.0),
+                Vec3::new(s * 1.25, s * 0.5, s * 1.05),
+                Quat::from_euler(EulerRot::YXZ, h2 * TAU, 0.0, 0.0),
+                snow,
+            );
+        }
+    }
+    b.build()
+}
+
+/// Зимняя трава: сухие соломенные стебли, пробивающиеся сквозь наст, курчиной.
+pub fn grass_mesh(variant: usize, box_m: &Mesh) -> Mesh {
+    let mut b = MeshBuf::new();
+    let straw: [[u8; 3]; 3] = [[168, 143, 92], [150, 131, 90], [184, 168, 122]];
+    let base = straw[variant % 3];
+    let frost = c(226, 234, 246);
+    let n = 6 + variant as usize * 2;
+    for i in 0..n {
+        let h1 = hash(i as i32 * 7 + 3, variant as i32 * 17 + 5);
+        let h2 = hash(i as i32 * 11 + 1, variant as i32 * 29 + 9);
+        let a = TAU * i as f32 / n as f32 + h1 * 1.4;
+        let lean = 0.22 + h2 * 0.5;
+        let len = 0.45 + h1 * 0.5;
+        let from = Vec3::new(a.cos() * 0.07, -0.06, a.sin() * 0.07);
+        let to = from + Vec3::new(a.cos() * lean * len, len, a.sin() * lean * len);
+        let col = c(base[0], base[1], base[2]).mix(&frost, h2 * 0.3);
+        strut(&mut b, box_m, from, to, 0.03 + h2 * 0.02, col);
     }
     b.build()
 }
@@ -359,9 +503,12 @@ pub fn spawn_nature(
     let cone = cone_mesh(9);
     let cyl = cyl_mesh(7);
     let ico = ico_mesh(1);
-    let trees: Vec<Handle<Mesh>> = (0..4).map(|v| meshes.add(spruce_mesh(v, &cone, &cyl))).collect();
-    let bushes: Vec<Handle<Mesh>> = (0..2).map(|v| meshes.add(bush_mesh(v, &ico))).collect();
+    let box_m = box_mesh();
+    let trees: Vec<Handle<Mesh>> = (0..4).map(|v| meshes.add(spruce_mesh(v, &cone, &cyl, &box_m))).collect();
+    let bushes: Vec<Handle<Mesh>> = (0..3).map(|v| meshes.add(bush_mesh(v, &ico, &box_m))).collect();
     let rocks: Vec<Handle<Mesh>> = (0..2).map(|v| meshes.add(rock_mesh(v, &ico))).collect();
+    let pebbles: Vec<Handle<Mesh>> = (0..3).map(|v| meshes.add(pebble_mesh(v, &ico))).collect();
+    let grass: Vec<Handle<Mesh>> = (0..3).map(|v| meshes.add(grass_mesh(v, &box_m))).collect();
     let drift = meshes.add(ico_mesh(2));
 
     let mut scatter = Scatter::new(6.0, 4.6);
@@ -418,7 +565,7 @@ pub fn spawn_nature(
         let s = rng.range(0.7, 1.7);
         blocks.push(p, s * 0.6 + 0.25);
         commands.spawn((
-            Mesh3d(bushes[(rng.f() * 2.0) as usize % 2].clone()),
+            Mesh3d(bushes[(rng.f() * 3.0) as usize % 3].clone()),
             MeshMaterial3d(art.solid.clone()),
             Transform {
                 translation: Vec3::new(p.x, terrain_h(p.x, p.y) - 0.1, p.y),
@@ -450,6 +597,65 @@ pub fn spawn_nature(
                 translation: Vec3::new(p.x, terrain_h(p.x, p.y) - 0.2, p.y),
                 rotation: Quat::from_rotation_y(rng.f() * TAU),
                 scale: Vec3::new(s, s * rng.range(0.6, 1.0), s),
+            },
+        ));
+    }
+
+    // сухая трава курчиной: в городе реже, чтобы не спорить с постройками и тропами
+    let mut scatter = Scatter::new(1.2, 0.8);
+    let mut placed = 0usize;
+    for _ in 0..14000 {
+        if placed >= 780 {
+            break;
+        }
+        let a = rng.f() * TAU;
+        let r = 5.0 + (FOREST_R + 15.0 - 5.0) * ops::sqrt(rng.f());
+        let p = Vec2::new(a.cos() * r, a.sin() * r);
+        let clump = fbm(p.x * 0.018 + 71.0, p.y * 0.018 + 3.0);
+        if rng.f() > clump * 1.45 + 0.1 {
+            continue;
+        }
+        if r < CLEAR_R && rng.f() < 0.5 {
+            continue;
+        }
+        if !scatter.insert(p) {
+            continue;
+        }
+        placed += 1;
+        let s = rng.range(0.75, 1.8);
+        commands.spawn((
+            Mesh3d(grass[(rng.f() * 3.0) as usize % 3].clone()),
+            MeshMaterial3d(art.solid.clone()),
+            Transform {
+                translation: Vec3::new(p.x, terrain_h(p.x, p.y) - 0.06, p.y),
+                rotation: Quat::from_rotation_y(rng.f() * TAU),
+                scale: Vec3::new(s, s * rng.range(0.85, 1.35), s),
+            },
+        ));
+    }
+
+    // камешки-валуны: россыпь по всей окружности города, коллизию не занимает
+    let mut scatter = Scatter::new(2.6, 1.6);
+    let mut placed = 0usize;
+    for _ in 0..6000 {
+        if placed >= 440 {
+            break;
+        }
+        let a = rng.f() * TAU;
+        let r = CLEAR_R - 12.0 + (FOREST_R - CLEAR_R + 12.0) * ops::sqrt(rng.f());
+        let p = Vec2::new(a.cos() * r, a.sin() * r);
+        if !scatter.insert(p) {
+            continue;
+        }
+        placed += 1;
+        let s = rng.range(0.2, 0.65);
+        commands.spawn((
+            Mesh3d(pebbles[(rng.f() * 3.0) as usize % 3].clone()),
+            MeshMaterial3d(art.solid.clone()),
+            Transform {
+                translation: Vec3::new(p.x, terrain_h(p.x, p.y) - 0.12 * s, p.y),
+                rotation: Quat::from_rotation_y(rng.f() * TAU),
+                scale: Vec3::new(s, s * rng.range(0.7, 1.0), s),
             },
         ));
     }

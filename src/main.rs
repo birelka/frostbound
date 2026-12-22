@@ -353,7 +353,7 @@ fn main() {
         .insert_resource(net::Net::new())
         .insert_resource(cine0)
         .insert_resource(Plots::new())
-        .insert_resource(Rng(0x2545F4914F6CDD1D))
+        .insert_resource(Rng(world::nature::world_seed()))
         .insert_resource(Shots(shots))
         .insert_resource(cam_path)
         .insert_resource(ExitAt(exit_at))
