@@ -8,11 +8,12 @@ use crate::Rng;
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-/// Пасхалка: номер вида для записи в журнал и признак найденного.
+/// Пасхалка: номер вида для записи в журнал, признак найденного и огонёк-маркер находки.
 #[derive(Component)]
 pub struct Egg {
     pub kind: u8,
     pub found: bool,
+    pub marker: Option<Entity>,
 }
 
 /// Записи в журнал при находке: свои для каждого вида.
@@ -282,6 +283,7 @@ pub fn spawn_eggs(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art,
             Egg {
                 kind: kind as u8,
                 found: false,
+                marker: None,
             },
         ));
     }
@@ -293,30 +295,65 @@ pub fn spawn_eggs(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art,
 /// и позиция камеры вплотную к пропу в игре недостижима.
 pub fn update_eggs(
     mut s: ResMut<crate::Sess>,
-    hud: Res<crate::Hud>,
+    mut hud: ResMut<crate::Hud>,
     art: Res<Art>,
     mut commands: Commands,
     mut q: Query<(&mut Egg, &Transform)>,
 ) {
+    hud.egg_near = false;
     for (mut e, tr) in &mut q {
-        if e.found || hud.dist >= 42.0 {
+        let p = tr.translation;
+        let near = (p.x - hud.target.x).hypot(p.z - hud.target.y) < 12.0;
+        if e.found {
+            hud.egg_near = near;
+            continue;
+        }
+        if hud.dist >= 42.0 || !near {
+            continue;
+        }
+        e.found = true;
+        s.game.note(LORE[e.kind as usize], &[]);
+        s.game.hope = (s.game.hope + 2.0).min(100.0);
+        let m = commands
+            .spawn((
+                Mesh3d(art.m.quad.clone()),
+                MeshMaterial3d(art.glow.clone()),
+                Transform::from_translation(p + Vec3::new(0.0, 2.6, 0.0)).with_scale(Vec3::splat(1.3)),
+                super::nature::Billboard,
+                bevy::light::NotShadowCaster,
+                bevy::light::NotShadowReceiver,
+            ))
+            .id();
+        e.marker = Some(m);
+    }
+}
+
+/// Забрать найденную пасхалку клавишей F: проп и огонёк исчезают, находка уходит в статистику базы.
+pub fn take_eggs(
+    mut s: ResMut<crate::Sess>,
+    mut hud: ResMut<crate::Hud>,
+    mut commands: Commands,
+    mut q: Query<(Entity, &mut Egg, &Transform)>,
+) {
+    let press = hud.take_egg || hud.dev_take;
+    hud.take_egg = false;
+    if !press || hud.screen != crate::Screen::Play {
+        return;
+    }
+    for (e, egg, tr) in &mut q {
+        if !egg.found {
             continue;
         }
         let p = tr.translation;
         if (p.x - hud.target.x).hypot(p.z - hud.target.y) >= 12.0 {
             continue;
         }
-        e.found = true;
-        s.game.note(LORE[e.kind as usize], &[]);
-        s.game.hope = (s.game.hope + 2.0).min(100.0);
-        commands.spawn((
-            Mesh3d(art.m.quad.clone()),
-            MeshMaterial3d(art.glow.clone()),
-            Transform::from_translation(tr.translation + Vec3::new(0.0, 2.6, 0.0))
-                .with_scale(Vec3::splat(1.3)),
-            super::nature::Billboard,
-            bevy::light::NotShadowCaster,
-            bevy::light::NotShadowReceiver,
-        ));
+        hud.eggs = hud.eggs.saturating_add(1);
+        hud.egg_near = false;
+        s.game.note("Пасхалка забрана и записана в статистику", &[]);
+        commands.entity(e).despawn();
+        if let Some(m) = egg.marker {
+            commands.entity(m).despawn();
+        }
     }
 }

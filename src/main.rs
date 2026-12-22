@@ -86,6 +86,12 @@ pub struct Hud {
     pub ages: [usize; 6],
     pub sick_live: usize,
     pub work_live: usize,
+    /// Забранные пасхалки и подсказка «F» рядом с найденной.
+    pub eggs: u8,
+    pub egg_near: bool,
+    /// Нажатие F на этом кадре; `dev_take` — FB_TAKE для съёмочных кадров.
+    pub take_egg: bool,
+    pub dev_take: bool,
 }
 impl Hud {
     fn new(autoplay: bool) -> Self {
@@ -144,6 +150,10 @@ impl Hud {
             ages: [0; 6],
             sick_live: 0,
             work_live: 0,
+            eggs: 0,
+            egg_near: false,
+            take_egg: false,
+            dev_take: std::env::var("FB_TAKE").is_ok(),
         };
         // FB_CAM="yaw,pitch,dist,tx,tz" — стартовый ракурс для съёмки кадров
         if let Ok(cam) = std::env::var("FB_CAM") {
@@ -501,6 +511,7 @@ fn main() {
                 world::update_fire_slots.after(world::update_fire),
                 world::update_mist.after(world::sky_light),
                 world::update_eggs,
+                world::eggs::take_eggs,
                 cine::tick.before(camera),
                 cine::watch.after(world::reconcile),
             ),
@@ -798,6 +809,9 @@ fn input(
     }
     if keys.just_pressed(KeyCode::KeyN) {
         hud.show_stats = !hud.show_stats;
+    }
+    if keys.just_pressed(KeyCode::KeyF) {
+        hud.take_egg = true;
     }
     if keys.just_pressed(KeyCode::Escape) {
         if let Some(ent) = sel.0 {
