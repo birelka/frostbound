@@ -25,8 +25,14 @@ pub const IGNITE_WOOD: f64 = 30.0;
 pub const EXPLORE_FOOD: f64 = 20.0;
 pub const EXPED_FOOD: f64 = 25.0;
 pub const EXPLORE_HOURS: f64 = 14.0;
-/// Предел уровня построек.
-pub const MAX_LVL: u32 = 10;
+/// Предел уровня построек: первый — совсем плохой, пятый — самый крутой.
+pub const MAX_LVL: u32 = 5;
+/// Сколько игровых часов идёт постройка. Индекс — код постройки (0..5 здания, 6 часовня, 7 склад, 8 амбар).
+pub const BUILD_HOURS: [f64; 9] = [4.0, 4.8, 5.6, 6.4, 7.2, 8.0, 12.0, 10.0, 14.0];
+/// Коды особых построек в очереди стройки и в раскладке участков.
+pub const CHAPEL_CODE: u8 = 6;
+pub const STORE_CODE: u8 = 7;
+pub const BARN_CODE: u8 = 8;
 /// Сколько складов и амбаров можно поставить.
 pub const MAX_STORES: u32 = 6;
 pub const MAX_BARNS: u32 = 4;
@@ -199,8 +205,11 @@ pub struct Game {
     /// Оружие, выкованное мастерской: без него в подземелья не пускают.
     pub arms: u32,
     arms_acc: f64,
-    /// Уровень построек каждого типа, 1..=10: с ростом уровня работают быстрее и выглядят богаче.
+    /// Уровень построек каждого типа, 1..=MAX_LVL: с ростом уровня работают быстрее и выглядят богаче.
     pub lvl: [u32; 6],
+    /// Очередь стройки: (код постройки, час окончания). Пока здание строится, участок занят,
+    /// но рабочих ставиться не может и добычи не даёт.
+    pub builds: Vec<(u8, f64)>,
     /// Оборонительные укрепления по кругу города.
     pub walls: u32,
     /// Склады: каждый поднимает предел запаса, всё сверх предела добывается впустую.
@@ -279,6 +288,7 @@ impl Game {
             arms: 0,
             arms_acc: 0.0,
             lvl: [1; 6],
+            builds: vec![],
             walls: 0,
             stores: 0,
             barns: 0,
@@ -421,8 +431,9 @@ impl Game {
     pub fn capacity(&self) -> usize {
         RINGS.iter().filter(|(_, need)| self.insul >= *need).map(|(n, _)| *n).sum()
     }
+    /// Занятые участки: готовые постройки плюс всё, что сейчас строится.
     pub fn used(&self) -> usize {
-        (self.count.iter().sum::<u32>() + self.chapel + self.stores + self.barns) as usize
+        (self.count.iter().sum::<u32>() + self.chapel + self.stores + self.barns + self.builds.len() as u32) as usize
     }
     pub fn total(&self) -> f64 {
         self.healthy + self.sick
@@ -467,7 +478,7 @@ impl Game {
     /// Выработка одного рабочего в час (для лечения в Медпункте — больных в час).
     pub fn per_worker(&self, b: usize) -> f64 {
         let ot = if self.overtime { 1.25 } else { 1.0 };
-        let lv = 1.0 + 0.10 * (self.lvl[b.min(5)] as f64 - 1.0);
+        let lv = 1.0 + 0.15 * (self.lvl[b.min(5)] as f64 - 1.0);
         ot * lv * match b {
             0 => 1.1 * if self.up[0] { 1.3 } else { 1.0 },
             1 => 0.8,
@@ -483,12 +494,27 @@ impl Game {
             _ => 0.25,
         }
     }
+    /// Сколько построек этого кода уже стоит или только что поставлено в очередь.
+    fn queued(&self, code: u8) -> u32 {
+        self.builds.iter().filter(|&&(c, _)| c == code).count() as u32
+    }
+    /// Идёт ли стройка этого кода: автоигрок по ней не ставит дубликаты в очередь.
+    pub fn building(&self, code: u8) -> bool {
+        self.queued(code) > 0
+    }
+    /// Поставить постройку в очередь: ресурсы уже заплачены, участок занят, к сроку здание встанет.
+    fn queue(&mut self, code: u8) {
+        let h = BUILD_HOURS[code.min(8) as usize];
+        self.builds.push((code, self.hour + h));
+    }
+    /// Цена следующей постройки того же типа растёт с каждой уже имеющейся, в том числе с идущей стройкой.
     pub fn build_cost(&self, b: usize) -> (f64, f64) {
-        let k = SPEC[b].growth.powi(self.count[b] as i32);
+        let n = self.count[b] + self.queued(b as u8);
+        let k = SPEC[b].growth.powi(n as i32);
         (SPEC[b].wood * k, SPEC[b].steel * k)
     }
     pub fn chapel_cost(&self) -> (f64, f64) {
-        let k = 1.5f64.powi(self.chapel as i32);
+        let k = 1.5f64.powi((self.chapel + self.queued(CHAPEL_CODE)) as i32);
         (60.0 * k, 20.0 * k)
     }
     pub fn insul_cost(&self) -> (f64, f64) {
@@ -523,11 +549,11 @@ impl Game {
         self.res[k] >= self.cap(k) - 0.5
     }
     pub fn store_cost(&self) -> (f64, f64) {
-        let k = 1.25f64.powi(self.stores as i32);
+        let k = 1.25f64.powi((self.stores + self.queued(STORE_CODE)) as i32);
         (60.0 * k, 12.0 * k)
     }
     pub fn barn_cost(&self) -> (f64, f64) {
-        let k = 1.2f64.powi(self.barns as i32);
+        let k = 1.2f64.powi((self.barns + self.queued(BARN_CODE)) as i32);
         (50.0 * k, 8.0 * k)
     }
     /// Доля еды, которую налёт уносит из незащищённого амбара города.
@@ -572,13 +598,12 @@ impl Game {
             }
             Cmd::Build(b) if b < 6 => {
                 if self.used() < self.capacity() && self.pay(self.build_cost(b)) {
-                    self.count[b] += 1;
+                    self.queue(b as u8);
                 }
             }
-            Cmd::Chapel if self.chapel < 3 => {
+            Cmd::Chapel if self.chapel + self.queued(CHAPEL_CODE) < 3 => {
                 if self.used() < self.capacity() && self.pay(self.chapel_cost()) {
-                    self.chapel += 1;
-                    self.note("Построена часовня: люди чуть увереннее смотрят вперёд.", &[]);
+                    self.queue(CHAPEL_CODE);
                 }
             }
             Cmd::Heat(l) if l < 4 && self.lit => self.heat = l,
@@ -603,32 +628,14 @@ impl Game {
                     self.note("Построено укрепление: защита города {0} из 16.", &[self.walls.to_string()]);
                 }
             }
-            Cmd::Store if self.stores < MAX_STORES => {
+            Cmd::Store if self.stores + self.queued(STORE_CODE) < MAX_STORES => {
                 if self.used() < self.capacity() && self.pay(self.store_cost()) {
-                    self.stores += 1;
-                    self.note(
-                        "Склад №{0}: теперь можно держать {1} угля, {2} дерева, {3} еды и {4} стали.",
-                        &[
-                            self.stores.to_string(),
-                            self.cap(0).round().to_string(),
-                            self.cap(1).round().to_string(),
-                            self.cap(2).round().to_string(),
-                            self.cap(3).round().to_string(),
-                        ],
-                    );
+                    self.queue(STORE_CODE);
                 }
             }
-            Cmd::Barn if self.barns < MAX_BARNS => {
+            Cmd::Barn if self.barns + self.queued(BARN_CODE) < MAX_BARNS => {
                 if self.used() < self.capacity() && self.pay(self.barn_cost()) {
-                    self.barns += 1;
-                    self.note(
-                        "Амбар №{0}: при прорыве налёт унесёт {1}% еды вместо {2}%.",
-                        &[
-                            self.barns.to_string(),
-                            format!("{:.0}", self.raid_food_share() * 100.0),
-                            format!("{:.0}", RAID_FOOD * 100.0),
-                        ],
-                    );
+                    self.queue(BARN_CODE);
                 }
             }
             Cmd::Upgrade(i) if i < 3 && !self.up[i] => {
@@ -644,6 +651,42 @@ impl Game {
             Cmd::Overtime => self.overtime = !self.overtime,
             Cmd::Soup => self.soup = !self.soup,
             Cmd::Auto => self.auto_assign(),
+            _ => {}
+        }
+    }
+
+    /// Срок стройки вышел: постройка встаёт на участок и начинает работать.
+    fn finish(&mut self, code: u8) {
+        match code {
+            0..=5 => self.count[code as usize] += 1,
+            CHAPEL_CODE => {
+                self.chapel += 1;
+                self.note("Построена часовня: люди чуть увереннее смотрят вперёд.", &[]);
+            }
+            STORE_CODE => {
+                self.stores += 1;
+                self.note(
+                    "Склад №{0}: теперь можно держать {1} угля, {2} дерева, {3} еды и {4} стали.",
+                    &[
+                        self.stores.to_string(),
+                        self.cap(0).round().to_string(),
+                        self.cap(1).round().to_string(),
+                        self.cap(2).round().to_string(),
+                        self.cap(3).round().to_string(),
+                    ],
+                );
+            }
+            BARN_CODE => {
+                self.barns += 1;
+                self.note(
+                    "Амбар №{0}: при прорыве налёт унесёт {1}% еды вместо {2}%.",
+                    &[
+                        self.barns.to_string(),
+                        format!("{:.0}", self.raid_food_share() * 100.0),
+                        format!("{:.0}", RAID_FOOD * 100.0),
+                    ],
+                );
+            }
             _ => {}
         }
     }
@@ -725,6 +768,18 @@ impl Game {
         }
         let storm = storm_at(day);
         let total = self.total();
+
+        // стройка: срок вышел — постройка встаёт на участок и начинает работать
+        let mut i = 0;
+        while i < self.builds.len() {
+            let (code, end) = self.builds[i];
+            if self.hour >= end {
+                self.builds.remove(i);
+                self.finish(code);
+            } else {
+                i += 1;
+            }
+        }
 
         // генератор
         let burn = self.burn_per_hour() * DT;
@@ -867,10 +922,10 @@ pub fn bot_step(g: &mut Game) {
     if !g.lit {
         g.apply(Cmd::Ignite);
     }
-    if g.count[1] == 0 {
+    if g.count[1] == 0 && !g.building(1) {
         g.apply(Cmd::Build(1));
     }
-    if g.lit && g.count[0] < 2 {
+    if g.lit && g.count[0] < 2 && !g.building(0) {
         g.apply(Cmd::Build(0));
     }
     let want = (1..4)
@@ -887,20 +942,20 @@ pub fn bot_step(g: &mut Game) {
         (4, 2), (3, 1), (0, 4), (1, 3), (2, 4), (0, 5), (5, 2), (0, 6),
     ];
     for &(b, n) in &TIERS {
-        if g.count[b] < n {
+        if g.count[b] + g.queued(b as u8) < n {
             g.apply(Cmd::Build(b));
             break;
         }
     }
-    if g.count[0] >= 3 {
+    if g.count[0] >= 3 && !g.building(CHAPEL_CODE) {
         g.apply(Cmd::Chapel);
     }
     // склады: без переполнения добыча уходит впустую; амбары берегут еду при прорыве налёта
     let day = g.hour / 24.0;
-    if g.stores < MAX_STORES && (g.full(1) || g.full(0) || (day > 5.0 && g.res[1] > 130.0)) {
+    if g.stores < MAX_STORES && !g.building(STORE_CODE) && (g.full(1) || g.full(0) || (day > 5.0 && g.res[1] > 130.0)) {
         g.apply(Cmd::Store);
     }
-    if g.barns < MAX_BARNS && day > 12.0 && g.res[1] > 150.0 {
+    if g.barns < MAX_BARNS && !g.building(BARN_CODE) && day > 12.0 && g.res[1] > 150.0 {
         g.apply(Cmd::Barn);
     }
     // разведка: сперва открыть места, потом ходить за добычей
@@ -962,18 +1017,50 @@ mod tests {
         g.res[3] = 60.0;
         let before = g.used();
         g.apply(Cmd::Store);
-        assert_eq!(g.stores, 1);
-        assert_eq!(g.used(), before + 1, "склад занимает участок");
+        assert_eq!(g.stores, 0, "склад сначала строится, предел не растёт");
+        assert_eq!(g.used(), before + 1, "стройка занимает участок, пока идёт");
+        assert_eq!(g.cap(1), BASE_CAP[1], "предел растёт только по готовности");
+        for _ in 0..(BUILD_HOURS[STORE_CODE as usize] / DT) as usize + 2 {
+            g.tick();
+        }
+        assert_eq!(g.stores, 1, "склад достроился");
+        assert!(g.builds.is_empty());
         assert_eq!(g.cap(1), BASE_CAP[1] + STORE_GAIN[1]);
+        assert_eq!(g.used(), before + 1, "и после стройки склад занимает участок");
         g.res[3] = 0.0;
         let stores = g.stores;
         g.apply(Cmd::Barn);
         assert_eq!(g.stores, stores, "без стали амбар не построить");
+        assert!(g.builds.is_empty(), "не заплатил — значит не поставил в очередь");
         g.res[1] = 400.0;
         g.res[3] = 40.0;
         g.apply(Cmd::Barn);
+        assert_eq!(g.builds.len(), 1, "амбар встал в очередь");
+        for _ in 0..(BUILD_HOURS[BARN_CODE as usize] / DT) as usize + 2 {
+            g.tick();
+        }
         assert_eq!(g.barns, 1);
         assert!(g.used() <= free, "постройки влезли в открытые участки");
+    }
+
+    #[test]
+    fn builds_take_time_and_only_then_give_workers() {
+        let mut g = Game::new();
+        g.res[1] = 500.0;
+        g.res[3] = 50.0;
+        g.apply(Cmd::Build(1));
+        assert_eq!(g.count[1], 0, "лесопилка ещё строится");
+        assert_eq!(g.builds.len(), 1);
+        assert_eq!(g.used(), 1, "участок занят стройкой");
+        g.apply(Cmd::Assign(1, 5));
+        assert_eq!(g.work[1], 0, "на стройку рабочих не ставят");
+        for _ in 0..(BUILD_HOURS[1] / DT) as usize + 2 {
+            g.tick();
+        }
+        assert_eq!(g.count[1], 1, "по срока лесопилка встала");
+        assert!(g.builds.is_empty());
+        g.apply(Cmd::Assign(1, 5));
+        assert_eq!(g.work[1], 5, "и под неё можно ставить рабочих");
     }
 
     #[test]
@@ -1076,13 +1163,13 @@ mod tests {
         g.res[0] = 5000.0;
         g.count[0] = 1;
         let base = g.per_worker(0);
-        for _ in 0..9 {
+        for _ in 0..MAX_LVL {
             g.apply(Cmd::LevelUp(0));
         }
-        assert_eq!(g.lvl[0], 10);
+        assert_eq!(g.lvl[0], MAX_LVL);
         g.apply(Cmd::LevelUp(0));
-        assert_eq!(g.lvl[0], 10, "выше десятого уровня не поднять");
-        assert!(g.per_worker(0) > base * 1.8);
+        assert_eq!(g.lvl[0], MAX_LVL, "выше пятого уровня не поднять");
+        assert!(g.per_worker(0) > base * 1.5, "уровни заметно ускоряют работу");
         // налёт без защиты бьёт по городу, с защитой — отбит
         let mut a = Game::new();
         a.hour = 11.5 * 24.0;
@@ -1140,24 +1227,27 @@ impl Game {
             State::Won => (1, String::new()),
             State::Lost(w) => (2, w.clone()),
         };
-        let nums = join(
-            [
-                self.ticks.to_string(),
-                self.hour.to_string(),
-                self.healthy.to_string(),
-                self.sick.to_string(),
-                self.dead.to_string(),
-                self.hope.to_string(),
-                self.disc.to_string(),
-                self.t_out.to_string(),
-                self.t_in.to_string(),
-                self.last_dead.to_string(),
-                self.exp_t.to_string(),
-                self.exp_dur.to_string(),
-                self.last_raid.to_string(),
-            ]
-            .to_vec(),
-        );
+        let mut nums: Vec<String> = vec![
+            self.ticks.to_string(),
+            self.hour.to_string(),
+            self.healthy.to_string(),
+            self.sick.to_string(),
+            self.dead.to_string(),
+            self.hope.to_string(),
+            self.disc.to_string(),
+            self.t_out.to_string(),
+            self.t_in.to_string(),
+            self.last_dead.to_string(),
+            self.exp_t.to_string(),
+            self.exp_dur.to_string(),
+            self.last_raid.to_string(),
+        ];
+        // очередь стройки идёт парами: код постройки и оставшиеся часы до конца
+        for &(code, end) in &self.builds {
+            nums.push(code.to_string());
+            nums.push(format!("{:.2}", (end - self.hour).max(0.0)));
+        }
+        let nums = join(nums);
         let arrs = join(
             self.res
                 .iter()
@@ -1203,7 +1293,7 @@ impl Game {
         let nums: Vec<f64> = parts[0].split(' ').filter_map(|v| v.parse().ok()).collect();
         let arrs: Vec<f64> = parts[1].split(' ').filter_map(|v| v.parse().ok()).collect();
         let misc: Vec<u64> = parts[2].split(' ').filter_map(|v| v.parse().ok()).collect();
-        if nums.len() != 13 || arrs.len() != 4 + 6 + 6 + 3 + 6 || misc.len() != 15 {
+        if nums.len() < 13 || (nums.len() - 13) % 2 != 0 || arrs.len() != 4 + 6 + 6 + 3 + 6 || misc.len() != 15 {
             return false;
         }
         self.ticks = nums[0] as u64;
@@ -1251,6 +1341,10 @@ impl Game {
         self.walls = misc[12] as u32;
         self.stores = (misc[13] as u32).min(MAX_STORES);
         self.barns = (misc[14] as u32).min(MAX_BARNS);
+        self.builds.clear();
+        for p in nums[13..].chunks(2) {
+            self.builds.push((p[0] as u8, self.hour + p[1].max(0.0)));
+        }
         self.log = parts[4]
             .split('\u{1}')
             .filter(|l| !l.is_empty())
@@ -1338,10 +1432,19 @@ mod net_tests {
         a.res[3] = 80.0;
         a.apply(Cmd::Store);
         a.apply(Cmd::Barn);
-        assert_eq!((a.stores, a.barns), (1, 1));
+        assert_eq!((a.stores, a.barns), (0, 0), "склады и амбары ещё строятся");
+        assert_eq!(a.builds.len(), 2, "обе стройки в очереди");
         let mut b = Game::new();
         assert!(b.decode(&a.encode()));
         assert_eq!(a.encode(), b.encode());
+        assert_eq!(b.builds.len(), 2, "очередь стройки долетела до гостя");
+        for _ in 0..(BUILD_HOURS[BARN_CODE as usize] / DT) as usize + 2 {
+            a.tick();
+        }
+        assert_eq!((a.stores, a.barns), (1, 1));
+        let mut c = Game::new();
+        assert!(c.decode(&a.encode()));
+        assert_eq!(a.encode(), c.encode(), "и по готовности стройки тоже");
     }
 
     /// Журнал хранит шаблон, а не собранный текст: переводится он уже у читателя, поэтому
