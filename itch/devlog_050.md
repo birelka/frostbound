@@ -1,4 +1,4 @@
-# Devlog для itch.io — v0.5.0 in progress
+# Devlog для itch.io — v0.5.0 released
 
 Вставить на странице игры: Devlog → New post. Картинки прикрепить те же, что и в GitHub-деклоге:
 `screenshots/devlog/` (nature, camp, wall_lvl1, wall_gate, fog, egg) или игровые `itch/shot*.png`.
@@ -7,60 +7,50 @@
 
 ## English
 
-**Title:** v0.5.0 progress — walls, hidden easter eggs, soundtrack and a living forest
+**Title:** v0.5.0 is out — stone, expeditions, clouds, nightly undead, construction queue and more
 
 **Body:**
-The next update is taking shape, and here is everything that already landed in the main branch.
+The fifth beta of Frostbound is live on GitHub Releases and in the download above. Everything
+from this cycle, in one release:
 
-Eight changes from player feedback are done:
+- **Stone — the fifth resource**, mined on expeditions, stored up to 120.
+- **Staged expeditions** to the Mine and the Cave: your squad packs supplies, marches, arrives
+  and digs; cave-ins can delay the return.
+- **Drifting clouds and storm clouds** — twenty-four of them; storms darken and light them up.
+- **Undead at night**: waves rise near the mines, assault your walls and break segments; any that
+  slip into town smash buildings and carry off wood and food. They retreat at dawn.
+- **A construction queue and five building levels** — every structure now takes time and grows
+  from a rough camp to a proper town hall.
+- **An ambient soundtrack** in the menu and in game, embedded in the exe — still zero assets.
+- **Collapsible UI panels**: city, construction, scouting and base cards fold into their headers,
+  and event toasts no longer overlap the construction panel.
+- Plus the earlier fixes: real collisions, a fresh procedurally grown island every launch,
+  world-edge fog, stacking campfires, five wall levels with a gate, and eight hidden easter eggs.
 
-- People and animals no longer clip through buildings — real collisions.
-- Every launch grows a fresh island: new terrain, spruces with real branches, berry bushes, grass and stones.
-- Eight ambient soundtrack tracks in the menu and in game — still zero external assets, the whole
-  music lives inside the exe.
-- The edge of the world now melts into real fog instead of white squares.
-- Campfires stack around the generator in nine slots, unlocking new camps and town expansion.
-- Town walls grow through five levels — from a wooden palisade to stone walls with a gate.
-- Eight hidden easter eggs are scattered around the island. Aim your camera at a prop and it goes
-  into the journal with a little hope bonus.
-- Buildings now take time to construct, and upgrades are capped at five levels.
-
-Still being built for v0.5.0:
-
-- Collapsible UI panels — the hotbars will stop overlapping each other.
-- Clouds and storm clouds in the sky.
-- Explorable mines: expeditions to the Mine and the Cave become small event chains with loot.
-- Undead enemies that emerge at night and near the dungeons — the walls are their counter.
-
-The beta update ships once all of it is done: one good release instead of five half ones.
+Note: the network snapshot format changed — 0.4.x builds cannot connect to a 0.5.0 game.
 Source and builds stay free: https://github.com/birelka/frostbound
 
 ## По-русски
 
-**Заголовок:** Ход работ над v0.5.0 — стены, пасхалки, саундтрек и живой лес
+**Заголовок:** v0.5.0 вышел — камни, вылазки, облака, ночная нежить, очередь стройки и другое
 
 **Текст:**
-Следующее обновление набирает форму — вот что уже влито в основную ветку.
+Пятая бета Frostbound уже на GitHub Releases и в загрузке выше. Всё, что набралось за цикл, —
+одним релизом:
 
-Восемь правок по вашему фидбеку готовы:
+- **Камни — пятый ресурс**: добывается в вылазках, склад держит до 120.
+- **Поэтапные вылазки** к Руднику и Пещере: отряд собирает припасы, выступает, подходит к месту
+  и добывает; обвал может задержать возврат.
+- **Дрейфующие облака и грозовые тучи** — двадцать четыре; буря темнит их и подсвечивает молниями.
+- **Нежить по ночам**: волны поднимаются у рудников, штурмуют стену и ломают её сегменты; прорвавшаяся
+  в город бьёт по постройкам и уносит дерево с едой. С рассветом уходит.
+- **Очередь стройки и пять уровней построек** — теперь каждая постройка строится по времени и растёт
+  от временного лагеря до полноценного города.
+- **Эмбиент-саундтрек** в меню и в игре, зашит в exe — по-прежнему ноль ассетов.
+- **Сворачиваемые панели интерфейса**: карточки города, построек, разведки и базы сворачиваются
+  в строку заголовка, уведомления больше не наезжают на панель построек.
+- И прошлые правки этого цикла: настоящие коллизии, новый процедурный остров каждый запуск, туман
+  на границах мира, стакающиеся костры, пять уровней стен с воротами и восемь пасхалок.
 
-- Жители и звери больше не проходят сквозь постройки — появились коллизии.
-- Каждый запуск рождаются новый остров: рельеф, ели с ветками, ягодные кусты, трава и камушки.
-- Восемь эмбиент-треков саундтрека в меню и в игре — по-прежнему ноль внешних ассетов, вся музыка
-  зашита в exe.
-- Край земли теперь тает в настоящем тумане вместо белых квадратов.
-- Костры стакаются вокруг генератора в девяти слотах, открывая новые лагеря и рост поселения.
-- Стены города растут пятью уровнями — от частокола до каменной стены с воротами.
-- По острову спрятаны восемь пасхалок: наведите камеру на проп — и находка уйдёт в журнал,
-  добавив немного надежды.
-- Постройки теперь строятся с задержкой, а улучшения ограничены пятью уровнями.
-
-Ещё в работе на v0.5.0:
-
-- Сворачиваемые панели интерфейса — хотбары больше не будут наезжать друг на друга.
-- Облака и грозовые тучи в небе.
-- Исследуемые шахты: экспедиции в Рудник и Пещеру превратятся в цепочки событий с добычей.
-- Нежить, которая выходит ночью и у подземелий; защита от неё — стены.
-
-Обновление выйдет сразу после того, как всё будет готово: один хороший релиз вместо пяти получек.
+Внимание: формат сетевого снимка изменился — сборки 0.4.x не соединятся с игрой 0.5.0.
 Исходники и сборки по-прежнему бесплатные: https://github.com/birelka/frostbound
