@@ -15,7 +15,7 @@ fn peak(b: &mut MeshBuf, cone: &Mesh, x: f32, y: f32, z: f32, w: f32, h: f32, ro
     b.add(cone, Transform::from_xyz(x, y + h - cap, z).with_rotation(rot).with_scale(Vec3::new(w * 0.4, cap, w * 0.4)), snow);
 }
 
-pub fn spawn_border(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, art: &Art, rng: &mut Rng) {
+pub fn spawn_border(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &Art, rng: &mut Rng) {
     let cone = cone_mesh(7);
     let rock = c(74, 82, 98);
     let rock_d = c(54, 60, 76);
@@ -51,32 +51,82 @@ pub fn spawn_border(commands: &mut Commands, meshes: &mut Assets<Mesh>, material
     let far = meshes.add(b2.build());
     commands.spawn((Mesh3d(far), MeshMaterial3d(art.solid.clone()), Transform::IDENTITY));
 
-    // пояс мглы у подножия гор: три яруса широких полупрозрачных полотнищ
-    let mist = materials.add(StandardMaterial {
-        base_color: ca(206, 220, 240, 0.30),
-        unlit: true,
-        alpha_mode: AlphaMode::Blend,
-        cull_mode: None,
-        double_sided: true,
-        fog_enabled: false,
-        ..default()
-    });
-    let quad = meshes.add(quad_mesh());
-    for k in 0..3 {
-        let y = 9.0 + k as f32 * 10.0;
-        let r = 288.0 + k as f32 * 10.0;
-        let size = 120.0 - k as f32 * 12.0;
-        for j in 0..7 {
-            let a = TAU * j as f32 / 7.0 + k as f32 * 0.31;
-            let tilt = Quat::from_rotation_x(-FRAC_PI_2) * Quat::from_rotation_y(a * 1.7 + k as f32);
-            commands.spawn((
-                Mesh3d(quad.clone()),
-                MeshMaterial3d(mist.clone()),
-                Transform::from_xyz(a.cos() * r, y, a.sin() * r).with_rotation(tilt).with_scale(Vec3::new(size, size, 1.0)),
-                bevy::light::NotShadowCaster,
-                bevy::light::NotShadowReceiver,
-            ));
-        }
+    // пояс мглы у подножия гор: мягкие клубы вместо плоских полотнищ, чтобы край
+    // земли растворялся в дымке, а не обрывался белыми квадратами
+    let n = 48;
+    for i in 0..n {
+        let tier = (i % 3) as f32;
+        let a = TAU * i as f32 / n as f32 + rng.range(-0.12, 0.12);
+        let r = 244.0 + tier * 24.0 + rng.range(-9.0, 9.0);
+        let (x, z) = (a.cos() * r, a.sin() * r);
+        let lift = 2.0 + tier * 4.0 + rng.range(0.0, 5.0);
+        let size = rng.range(34.0, 58.0) + tier * 8.0;
+        commands.spawn((
+            Mesh3d(art.m.quad.clone()),
+            MeshMaterial3d(art.mist.clone()),
+            Transform::from_xyz(x, terrain_h(x, z) + lift, z).with_scale(Vec3::splat(size)),
+            bevy::light::NotShadowCaster,
+            bevy::light::NotShadowReceiver,
+            MistPuff {
+                ang: a,
+                r,
+                lift,
+                size,
+                drift: rng.range(0.004, 0.012) * if rng.f() < 0.5 { 1.0 } else { -1.0 },
+                sway: rng.f() * TAU,
+            },
+        ));
+    }
+}
+
+/// Клуб мглы: ползёт по кольцу у подножия гор и всё время повёрнут к камере по горизонтали.
+#[derive(Component)]
+pub struct MistPuff {
+    ang: f32,
+    r: f32,
+    lift: f32,
+    size: f32,
+    drift: f32,
+    sway: f32,
+}
+
+/// Дрейф, покачивание и дыхание клубов. Цвет и прозрачность берутся из тумана камеры,
+/// поэтому ночью мгла темнеет и почти исчезает, а в бурю густеет и распухает.
+pub fn update_mist(
+    time: Res<Time>,
+    s: Res<crate::Sess>,
+    fog: Query<&DistanceFog, With<Camera3d>>,
+    cam: Query<&Transform, With<Camera3d>>,
+    art: Res<Art>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut q: Query<(&MistPuff, &mut Transform), Without<Camera3d>>,
+) {
+    let t = time.elapsed_secs();
+    let ramp = frostbound::sim::storm_ramp(s.game.hour / 24.0) as f32;
+    let h = (s.game.hour % 24.0) as f32;
+    let day = (((h - 6.0) / 12.0 * std::f32::consts::PI).sin() * 2.4).clamp(0.0, 1.0);
+    if let (Some(f), Some(mut m)) = (fog.iter().next(), mats.get_mut(&art.mist)) {
+        let c = f.color.to_srgba();
+        // днём мгла чуть светлее тумана неба, иначе сливается с ним; ночью остаётся тёмной
+        let lift = 0.05 + day * 0.13;
+        m.base_color = Color::srgba(
+            c.red * (1.0 - lift) + lift,
+            c.green * (1.0 - lift) + lift,
+            c.blue * (1.0 - lift) + lift,
+            0.10 + ramp * 0.10,
+        );
+    }
+    let Some(cp) = cam.iter().next() else { return };
+    let cp = cp.translation;
+    for (p, mut tr) in &mut q {
+        let a = p.ang + t * p.drift;
+        let x = a.cos() * p.r;
+        let z = a.sin() * p.r;
+        tr.translation = Vec3::new(x, terrain_h(x, z) + p.lift + (t * 0.28 + p.sway).sin() * 1.1, z);
+        tr.rotation = Quat::from_rotation_y((cp.x - x).atan2(cp.z - z));
+        // ниже, чем в ширину: мгла лежит полосой у земли, а не висит столбом перед камерой
+        let s = p.size * (1.0 + (t * 0.2 + p.sway).sin() * 0.05 + ramp * 0.3);
+        tr.scale = Vec3::new(s, s * 0.5, s);
     }
 }
 

@@ -264,7 +264,7 @@ fn spawn_camera(mut commands: Commands) {
         AmbientLight { color: Color::srgb_u8(158, 182, 222), brightness: 26.0, ..default() },
         DistanceFog {
             color: Color::srgb_u8(176, 196, 224),
-            falloff: FogFalloff::ExponentialSquared { density: 0.0019 },
+            falloff: FogFalloff::ExponentialSquared { density: 0.0042 },
             ..default()
         },
     ));
@@ -400,6 +400,7 @@ fn main() {
                 world::insects,
                 world::update_levels,
                 world::update_walls,
+                world::update_mist.after(world::sky_light),
                 cine::tick.before(camera),
                 cine::watch.after(world::reconcile),
             ),

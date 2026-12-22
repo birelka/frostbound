@@ -770,7 +770,7 @@ pub fn sky_light(
     let fog_col = horizon_night.mix(&horizon_day, day).mix(&dusk_col, (dusk * 0.55).min(0.55) * (1.0 - ramp)).mix(&storm_col, ramp * 0.85);
     if let Ok(mut f) = fog.single_mut() {
         f.color = fog_col;
-        f.falloff = FogFalloff::ExponentialSquared { density: 0.0019 + ramp * 0.0034 };
+        f.falloff = FogFalloff::ExponentialSquared { density: 0.0042 + ramp * 0.0038 };
     }
     clear.0 = fog_col;
 

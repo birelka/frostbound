@@ -18,7 +18,7 @@ pub use folk::{Assembly, assemblies, citizens};
 pub use nature::{billboards, sky_light, snow, window_lights};
 pub use layer::{cleaners, footprints, snow_layer};
 pub use insects::insects;
-pub use border::update_walls;
+pub use border::{update_mist, update_walls};
 pub use town::{house_life, obstacles, reconcile, sync_buildings, update_alerts, update_levels, update_peer, update_pips, update_plots, update_tents};
 
 use crate::Rng;
@@ -291,6 +291,8 @@ pub struct Art {
     pub solid: Handle<StandardMaterial>,
     pub snow_drift: Handle<StandardMaterial>,
     pub flake: Handle<StandardMaterial>,
+    /// Мягкие клубы мглы у подножия гор: цвет и плотность каждый кадр идут из тумана камеры.
+    pub mist: Handle<StandardMaterial>,
     pub glass: Handle<StandardMaterial>,
     pub window: Handle<StandardMaterial>,
     pub window_off: Handle<StandardMaterial>,
@@ -407,6 +409,17 @@ pub fn setup(
     });
     let soft_tex = images.add(soft_texture());
     let soft_add = images.add(soft_add_texture());
+    // мгла у гор: мягкие клубы поверх дальнего плана; цвет и альфу каждый кадр ставит border::update_mist
+    let mist_m = materials.add(StandardMaterial {
+        base_color: ca(206, 220, 240, 0.16),
+        base_color_texture: Some(soft_tex.clone()),
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        double_sided: true,
+        fog_enabled: false,
+        ..default()
+    });
     let flake = unlit_blend(&mut materials, ca(255, 255, 255, 0.8), LinearRgba::rgb(0.35, 0.4, 0.5), false, Some(soft_tex.clone()));
     let glass = materials.add(StandardMaterial {
         base_color: ca(150, 232, 182, 0.34),
@@ -501,6 +514,7 @@ pub fn setup(
         solid,
         snow_drift,
         flake,
+        mist: mist_m,
         glass,
         window,
         window_off,
@@ -552,7 +566,7 @@ pub fn setup(
     nodes::spawn_ores(&mut commands, &mut meshes, &art, &mut blocks, &mut rng, &mut world_nodes);
     fauna::spawn_fauna(&mut commands, &mut meshes, &art, &mut rng);
     insects::spawn_insects(&mut commands, &mut meshes, &art, &mut rng);
-    border::spawn_border(&mut commands, &mut meshes, &mut materials, &art, &mut rng);
+    border::spawn_border(&mut commands, &mut meshes, &art, &mut rng);
     commands.insert_resource(blocks);
     commands.insert_resource(world_nodes);
     commands.init_resource::<chores::Sel>();
