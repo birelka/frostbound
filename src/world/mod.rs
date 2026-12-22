@@ -1,5 +1,6 @@
 //! Визуальный слой 3D: мир, лес, город, огонь, жители и погода.
 pub mod border;
+pub mod eggs;
 pub mod fauna;
 pub mod chores;
 pub mod fire;
@@ -19,6 +20,7 @@ pub use nature::{billboards, sky_light, snow, window_lights};
 pub use layer::{cleaners, footprints, snow_layer};
 pub use insects::insects;
 pub use border::{update_mist, update_walls};
+pub use eggs::update_eggs;
 pub use town::{house_life, obstacles, reconcile, sync_buildings, update_alerts, update_levels, update_peer, update_pips, update_plots, update_tents};
 
 use crate::Rng;
@@ -573,6 +575,7 @@ pub fn setup(
     commands.init_resource::<chores::Sel>();
     commands.init_resource::<Assembly>();
     border::spawn_walls(&mut commands, &mut meshes, &art, &mut rng);
+    eggs::spawn_eggs(&mut commands, &mut meshes, &art, &mut rng);
     let snow_layer = layer::SnowLayer::new(&mut commands, &mut meshes, &art);
     commands.insert_resource(snow_layer);
     chores::spawn_marker(&mut commands, &art);

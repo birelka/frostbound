@@ -524,6 +524,10 @@ pub fn spawn_nature(
         if rng.f() > clump * 1.55 + 0.12 {
             continue;
         }
+        // поляны под пасхалками: крона ёлки рядом с пропом закрывает его с любого ракурса
+        if super::eggs::SPOTS.iter().any(|(a, r)| (p.x - a.cos() * r).hypot(p.y - a.sin() * r) < 10.0) {
+            continue;
+        }
         if !scatter.insert(p) {
             continue;
         }

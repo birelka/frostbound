@@ -419,6 +419,7 @@ fn main() {
                 world::update_walls,
                 world::update_fire_slots.after(world::update_fire),
                 world::update_mist.after(world::sky_light),
+                world::update_eggs,
                 cine::tick.before(camera),
                 cine::watch.after(world::reconcile),
             ),
