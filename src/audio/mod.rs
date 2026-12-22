@@ -380,7 +380,7 @@ fn screen_code(sc: &Screen) -> u8 {
         Screen::Menu => 0,
         Screen::Cine => 1,
         Screen::Play => 2,
-        Screen::Settings => 3,
+        Screen::Settings | Screen::Pause => 3,
     }
 }
 
@@ -734,7 +734,9 @@ pub fn score(
         }
         if let Some(e) = tr.ent {
             if let Ok(mut sink) = sinks.get_mut(e) {
-                sink.set_volume(Volume::Linear(tr.gain));
+                // GlobalVolume в Bevy применяется только при создании sink'а,
+                // поэтому мастер-громкость умножается сюда каждый кадр
+                sink.set_volume(Volume::Linear(tr.gain * conf.master));
             }
         }
     }

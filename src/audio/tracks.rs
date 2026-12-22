@@ -126,7 +126,7 @@ pub fn bed(
         return;
     }
     if let Ok(mut sink) = sinks.get_mut(ent) {
-        sink.set_volume(Volume::Linear(bed.gain * TRACKS[bed.idx].2));
+        sink.set_volume(Volume::Linear(bed.gain * TRACKS[bed.idx].2 * conf.master));
     }
 }
 
