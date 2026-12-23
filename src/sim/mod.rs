@@ -1,5 +1,5 @@
 //! Frostbound: экономика выживания. Один тик = DT игровых часов; сколько реальными
-//! секундами идёт тик, решает TICK_SECS в main.rs (×1: сутки — четыре минуты).
+//! секундами идёт тик, решает TICK_SECS в main.rs (×1: сутки — 12 минут).
 use std::f64::consts::TAU;
 
 mod locs;
@@ -92,11 +92,7 @@ fn is_main_resource_site(i: usize) -> bool {
 fn site_delay(ticks: u64, loc: usize) -> f64 {
     let mut x = ticks.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (loc as u64 + 1);
     x ^= x >> 29;
-    if x % 5 == 0 {
-        SITE_DELAY_HOURS
-    } else {
-        0.0
-    }
+    if x % 5 == 0 { SITE_DELAY_HOURS } else { 0.0 }
 }
 pub const SPEC: [Spec; 6] = [
     Spec {
@@ -363,7 +359,7 @@ impl Game {
         let mut g = Game {
             ticks: 0,
             hour: 0.0,
-            res: [0.0, 35.0, 25.0, 0.0, 0.0],
+            res: [8.0, 40.0, 25.0, 0.0, 0.0],
             gains: Vec::new(),
             healthy: 2.0,
             sick: 0.0,
@@ -533,7 +529,9 @@ impl Game {
         let hour = self.hour.rem_euclid(24.0);
         if !(hour >= 20.0 || hour < 5.0) {
             if self.undead > 0 {
-                let defended = self.walls > 0 || self.healthy >= self.undead as f64;
+                let defenders_needed =
+                    self.undead as f64 + if self.undead_boss_active() { 1.0 } else { 0.0 };
+                let defended = self.walls > 0 || self.healthy >= defenders_needed;
                 if defended {
                     self.queue_reinforcements(2);
                     self.note("Поселенцы отбили ночную волну нежити.", &[]);
@@ -554,7 +552,11 @@ impl Game {
             self.undead = (1 + (self.hour / 24.0) as u32 / 8 + discovered_depth).min(12);
             self.undead_progress = 0.0;
             self.undead_attack_acc = 0.0;
-            self.note("Ночью у рудника и пещеры появились ходячие мертвецы.", &[]);
+            if self.undead_boss_active() {
+                self.note("Ночью к городу вышел босс нежити.", &[]);
+            } else {
+                self.note("Ночью у рудника и пещеры появились ходячие мертвецы.", &[]);
+            }
         }
 
         self.undead_progress += DT / (6.0 + self.walls as f64 * 1.5);
@@ -567,7 +569,9 @@ impl Game {
         }
         self.undead_attack_acc -= 1.0;
 
-        if self.walls == 0 && self.healthy >= self.undead as f64 {
+        let defenders_needed =
+            self.undead as f64 + if self.undead_boss_active() { 1.0 } else { 0.0 };
+        if self.walls == 0 && self.healthy >= defenders_needed {
             return;
         }
 
@@ -585,6 +589,20 @@ impl Game {
             } else {
                 self.note("Нежить атакует укрепление, но стена держится.", &[]);
             }
+            return;
+        }
+
+        if let Some(slot) = self.fires.iter().position(|lit| *lit) {
+            self.fires[slot] = false;
+            self.camps = self.fire_camps();
+            self.note("Нежить добралась до костра и погасила его.", &[]);
+            return;
+        }
+        if self.lit {
+            self.lit = false;
+            self.heat = 0;
+            self.fuel_ok = false;
+            self.note("Нежить добралась до генератора и погасила огонь.", &[]);
             return;
         }
 
@@ -702,6 +720,11 @@ impl Game {
     }
     pub fn day(&self) -> u32 {
         (self.hour / 24.0) as u32 + 1
+    }
+
+    /// Один босс выходит на каждую восьмую волну, начиная с ночи девятого дня.
+    pub fn undead_boss_active(&self) -> bool {
+        self.undead > 0 && self.day() > 1 && (self.day() - 1) % 8 == 0
     }
     /// Кольца участков открываются утеплением ИЛИ лагерями — так же, как `world::ring_unlocked`.
     pub fn capacity(&self) -> usize {
@@ -1603,7 +1626,9 @@ mod tests {
     fn start_is_small_and_defense_offers_reinforcements() {
         let mut g = Game::new();
         assert_eq!(g.healthy, 2.0);
-        assert!(g.res[1] <= 40.0);
+        assert_eq!(g.res[1], 40.0);
+        assert_eq!(g.res[0], 8.0);
+        assert!(g.can_ignite(), "стартовых ресурсов хватает на розжиг");
         assert!(g.res[2] <= 40.0);
         g.walls = 16;
         g.arms = 30;
@@ -1634,7 +1659,7 @@ mod tests {
         accepted.apply(Cmd::AcceptArrivals);
         assert_eq!(accepted.pending_people, 0);
         assert_eq!(accepted.healthy, 4.0);
-        assert_eq!(accepted.res[1], 55.0);
+        assert_eq!(accepted.res[1], 60.0);
         assert_eq!(accepted.res[2], 40.0);
 
         let mut declined = Game::new();
@@ -1642,7 +1667,7 @@ mod tests {
         declined.apply(Cmd::DeclineArrivals);
         assert_eq!(declined.pending_people, 0);
         assert_eq!(declined.healthy, 2.0);
-        assert_eq!(declined.res[1], 35.0);
+        assert_eq!(declined.res[1], 40.0);
         assert_eq!(declined.res[2], 25.0);
 
         let mut daily = Game::new();
@@ -1942,10 +1967,12 @@ mod tests {
         for _ in 0..(TICKS_PER_DAY + 50) {
             first_night.tick();
         }
-        assert!(first_night
-            .log
-            .iter()
-            .any(|line| line.tpl().contains("ночную волну нежити")));
+        assert!(
+            first_night
+                .log
+                .iter()
+                .any(|line| line.tpl().contains("ночную волну нежити"))
+        );
         assert!(
             first_night.pending_people >= 2,
             "двое стартовых жителей отбивают первую волну и ждут решения"
@@ -1984,14 +2011,17 @@ mod tests {
             open.tick();
             fortified.tick();
         }
-        assert!(open
-            .log
-            .iter()
-            .any(|line| line.tpl().contains("прорвалась в город")));
-        assert!(!fortified
-            .log
-            .iter()
-            .any(|line| line.tpl().contains("прорвалась в город")));
+        assert!(
+            open.log
+                .iter()
+                .any(|line| line.tpl().contains("прорвалась в город"))
+        );
+        assert!(
+            !fortified
+                .log
+                .iter()
+                .any(|line| line.tpl().contains("прорвалась в город"))
+        );
         assert!(open.res[1] < fortified.res[1]);
         let mut guest = Game::new();
         assert!(guest.decode(&fortified.encode()));
@@ -2011,10 +2041,58 @@ mod tests {
         assert_eq!(morning.undead_progress, 0.0);
         assert_eq!(morning.pending_people, 2);
         assert_eq!(morning.defended_waves, 1);
-        assert!(morning
-            .log
-            .iter()
-            .any(|line| line.tpl().contains("отбили ночную волну")));
+        assert!(
+            morning
+                .log
+                .iter()
+                .any(|line| line.tpl().contains("отбили ночную волну"))
+        );
+    }
+
+    #[test]
+    fn undead_attack_lit_campfires_and_bosses_arrive_every_eighth_wave() {
+        let mut attack = Game::new();
+        attack.ticks = 200;
+        attack.healthy = 0.1;
+        attack.res[2] = 500.0;
+        attack.fires[0] = true;
+        attack.fires[1] = true;
+        attack.camps = attack.fire_camps();
+        attack.undead = 1;
+        attack.undead_progress = 1.0;
+        attack.undead_attack_acc = 0.99;
+        attack.tick();
+        assert!(
+            !attack.fires[0],
+            "undead extinguish the first active campfire"
+        );
+        assert!(
+            attack.fires[1],
+            "the attack is limited to one strike at a time"
+        );
+        assert!(
+            attack
+                .log
+                .iter()
+                .any(|line| line.tpl().contains("погасила его"))
+        );
+
+        let mut boss = Game::new();
+        boss.ticks = TICKS_PER_DAY * 8 - 1;
+        boss.healthy = 100.0;
+        boss.res[2] = 500.0;
+        boss.res[1] = 500.0;
+        boss.tick();
+        assert_eq!(boss.undead, 2);
+        assert!(boss.undead_boss_active());
+        assert!(
+            boss.log
+                .iter()
+                .any(|line| line.tpl().contains("босс нежити"))
+        );
+        let mut guest = Game::new();
+        assert!(guest.decode(&boss.encode()));
+        assert!(guest.undead_boss_active());
     }
 }
 

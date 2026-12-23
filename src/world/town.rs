@@ -1402,7 +1402,8 @@ pub fn update_plots(
     for (mut mesh, mut mat, mut tr, mut vis) in &mut ghost {
         *vis = Visibility::Hidden;
         if let (true, Some(i), Some(k)) = (play, hud.hover, hud.selected) {
-            if plots.slots[i].is_none() && ring_unlocked(g, plot_ring(i)) && super::plot_warm(g, i) {
+            if plots.slots[i].is_none() && ring_unlocked(g, plot_ring(i)) && super::plot_warm(g, i)
+            {
                 let (w, st) = super::kind_cost(g, k);
                 let ok = g.res[1] >= w && g.res[3] >= st && g.used() < g.capacity();
                 let idx = super::kind_code(k);

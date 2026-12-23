@@ -9,10 +9,10 @@ use bevy::app::AppExit;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::prelude::*;
-use bevy::render::view::window::screenshot::{save_to_disk, Screenshot};
 use bevy::render::view::Tonemapping;
+use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
-use bevy_egui::{egui, EguiPlugin, EguiPrimaryContextPass};
+use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, egui};
 use frostbound::sim::{self, Game};
 use world::{Kind, Plots};
 
@@ -34,6 +34,9 @@ pub struct Sess {
     pub speed: u32,
     pub acc: f32,
 }
+
+#[derive(Resource, Default)]
+pub struct HoverNode(pub Option<world::chores::JobKind>);
 
 #[derive(Resource)]
 pub struct Hud {
@@ -58,6 +61,8 @@ pub struct Hud {
     pub rects: [egui::Rect; 4],
     pub menu_net: bool,
     pub show_map: bool,
+    /// Показывать неизвестные ориентиры карты для свободного осмотра.
+    pub all_locations: bool,
     /// Раздел «База»: статистика города и уровни построек.
     pub show_stats: bool,
     /// Свёрнутые карточки панелей (город, постройки, разведка, база): true — виден только заголовок.
@@ -135,6 +140,7 @@ impl Hud {
             rects: [egui::Rect::NOTHING; 4],
             menu_net: false,
             show_map: std::env::var("FB_MAP").is_ok(),
+            all_locations: false,
             show_stats: std::env::var("FB_STATS").is_ok(),
             // FB_FOLD — сразу свернуть все карточки-панели (для кадров свёрнутого интерфейса).
             fold_city: std::env::var("FB_FOLD").is_ok(),
@@ -465,6 +471,9 @@ fn main() {
             acc: 0.0,
         })
         .insert_resource(Hud::new(autoplay))
+        .init_resource::<HoverNode>()
+        .init_resource::<world::chores::SelectionDrag>()
+        .init_resource::<world::chores::Squads>()
         .insert_resource(net::Net::new())
         .insert_resource(cine0)
         .insert_resource(Plots::new())
@@ -529,6 +538,14 @@ fn main() {
         )
         .add_systems(
             Update,
+            (
+                world::chores::move_target_marker,
+                world::folk::night_markers,
+                world::folk::selected_markers,
+            ),
+        )
+        .add_systems(
+            Update,
             (audio::bridge, audio::play, audio::bed, audio::score)
                 .chain()
                 .after(run_sim),
@@ -545,6 +562,14 @@ fn main() {
         .add_systems(Update, window_title)
         .add_systems(Update, exit_game)
         .add_systems(EguiPrimaryContextPass, hud::ui_system)
+        .add_systems(
+            EguiPrimaryContextPass,
+            hud::job_overlays.after(hud::ui_system),
+        )
+        .add_systems(
+            EguiPrimaryContextPass,
+            hud::squad_overlays.after(hud::ui_system),
+        )
         .run();
 }
 
@@ -668,9 +693,9 @@ fn net_system(
 }
 
 /// Реальных секунд на один тик симуляции. Тик двигает мир на sim::DT часов, поэтому
-/// сутки длятся 240 * TICK_SECS / скорость секунд: ×1 — четыре минуты, ×4 — одна минута.
-/// Игровой час длится примерно 10 секунд реального времени.
-const TICK_SECS: f32 = 1.0;
+/// сутки длятся 240 * TICK_SECS / скорость секунд: ×1 — 12 минут, ×4 — 3 минуты.
+/// Игровой час длится примерно 30 секунд реального времени.
+const TICK_SECS: f32 = 3.0;
 
 fn run_sim(time: Res<Time>, mut s: ResMut<Sess>, hud: Res<Hud>, net: Res<net::Net>) {
     if net.role == net::Role::Client {
@@ -765,6 +790,23 @@ fn node_target_at(
             48.0,
         )
         .map(world::chores::JobKind::Mine),
+        world::chores::JobKind::TargetGather => closest_projected_node(
+            nodes.gatherables.iter().map(|berry| {
+                (
+                    berry.id,
+                    Vec3::new(
+                        berry.pos.x,
+                        world::nature::terrain_h(berry.pos.x, berry.pos.y) + 0.6,
+                        berry.pos.y,
+                    ),
+                )
+            }),
+            cam,
+            cam_tr,
+            cursor,
+            48.0,
+        )
+        .map(world::chores::JobKind::Gather),
         _ => None,
     }
 }
@@ -784,9 +826,12 @@ fn input(
     mut plots: ResMut<Plots>,
     mut net: ResMut<net::Net>,
     mut cue: ResMut<audio::Queue>,
+    mut hover_node: ResMut<HoverNode>,
+    mut selection_drag: ResMut<world::chores::SelectionDrag>,
 ) {
     let Ok(win) = windows.single() else { return };
     hud.hover = None;
+    hover_node.0 = None;
     // Настройки открываются и из меню, и из партии; в прологе (Cine) их не звать.
     if hud.screen != Screen::Cine
         && (keys.just_pressed(KeyCode::F1)
@@ -804,6 +849,7 @@ fn input(
         hud.screen = Screen::Play;
     }
     if hud.screen != Screen::Play {
+        selection_drag.start = None;
         return;
     }
     if net.role != net::Role::Client {
@@ -825,7 +871,7 @@ fn input(
     }
     let hotkeys = [
         (KeyCode::KeyQ, Kind::B(0)),
-        (KeyCode::KeyW, Kind::B(1)),
+        (KeyCode::KeyF, Kind::B(1)),
         (KeyCode::KeyE, Kind::B(2)),
         (KeyCode::KeyR, Kind::B(3)),
         (KeyCode::KeyT, Kind::B(4)),
@@ -849,24 +895,31 @@ fn input(
         hud.take_egg = true;
     }
     if keys.just_pressed(KeyCode::Escape) {
-        if let Some(ent) = sel.0 {
-            let targeting = folks
-                .get(ent)
-                .ok()
-                .and_then(|(_, _, job)| job)
-                .map(|job| {
-                    matches!(
-                        job.kind,
-                        world::chores::JobKind::TargetChop
-                            | world::chores::JobKind::TargetMine
-                            | world::chores::JobKind::TargetExplore
-                    )
-                })
-                .unwrap_or(false);
-            if targeting {
+        let targeting: Vec<_> = sel
+            .1
+            .iter()
+            .copied()
+            .filter(|ent| {
+                folks
+                    .get(*ent)
+                    .ok()
+                    .and_then(|(_, _, job)| job)
+                    .is_some_and(|job| {
+                        matches!(
+                            job.kind,
+                            world::chores::JobKind::TargetChop
+                                | world::chores::JobKind::TargetMine
+                                | world::chores::JobKind::TargetGather
+                                | world::chores::JobKind::TargetExplore
+                        )
+                    })
+            })
+            .collect();
+        if !targeting.is_empty() {
+            for ent in targeting {
                 commands.entity(ent).remove::<world::chores::Job>();
-                return;
             }
+            return;
         }
         // сначала закрываем то, что открыто поверх мира; только потом — меню паузы
         if hud.show_map {
@@ -878,9 +931,15 @@ fn input(
         }
     }
     let Some(p) = win.cursor_position() else {
+        if mouse.just_released(MouseButton::Left) {
+            selection_drag.start = None;
+        }
         return;
     };
     if hud.over_ui || !hud.free.contains(egui::pos2(p.x, p.y)) {
+        if mouse.just_released(MouseButton::Left) {
+            selection_drag.start = None;
+        }
         return;
     }
     let Ok((cam, cam_tr)) = cam_q.single() else {
@@ -892,11 +951,60 @@ fn input(
         .and_then(|(_, _, job)| job)
         .map(|job| job.kind);
     if mouse.just_pressed(MouseButton::Left)
+        && net.role != net::Role::Client
+        && hud.selected.is_none()
+        && !matches!(
+            target_mode,
+            Some(
+                world::chores::JobKind::TargetChop
+                    | world::chores::JobKind::TargetMine
+                    | world::chores::JobKind::TargetExplore
+            )
+        )
+    {
+        selection_drag.start = Some(p);
+    }
+    if mouse.just_released(MouseButton::Left) {
+        if let Some(start) = selection_drag.start.take() {
+            if start.distance(p) >= 14.0 && hud.selected.is_none() && net.role != net::Role::Client
+            {
+                let min = start.min(p);
+                let max = start.max(p);
+                let selected: Vec<_> = folks
+                    .iter()
+                    .filter_map(|(entity, transform, _)| {
+                        let screen = cam
+                            .world_to_viewport(cam_tr, transform.translation + Vec3::Y * 0.9)
+                            .ok()?;
+                        (screen.x >= min.x
+                            && screen.x <= max.x
+                            && screen.y >= min.y
+                            && screen.y <= max.y)
+                            .then_some(entity)
+                    })
+                    .collect();
+                sel.replace(selected);
+                return;
+            }
+        }
+    }
+    if let Some(
+        action @ (world::chores::JobKind::TargetChop
+        | world::chores::JobKind::TargetMine
+        | world::chores::JobKind::TargetGather),
+    ) = target_mode
+    {
+        if let Some(kind) = node_target_at(action, &nodes, cam, cam_tr, p) {
+            hover_node.0 = Some(kind);
+        }
+    }
+    if mouse.just_pressed(MouseButton::Left)
         && matches!(
             target_mode,
             Some(
                 world::chores::JobKind::TargetChop
                     | world::chores::JobKind::TargetMine
+                    | world::chores::JobKind::TargetGather
                     | world::chores::JobKind::TargetExplore
             )
         )
@@ -906,16 +1014,20 @@ fn input(
                 ground_hit(cam, cam_tr, p).map(world::chores::JobKind::Explore)
             }
             Some(
-                action @ (world::chores::JobKind::TargetChop | world::chores::JobKind::TargetMine),
+                action @ (world::chores::JobKind::TargetChop
+                | world::chores::JobKind::TargetMine
+                | world::chores::JobKind::TargetGather),
             ) => node_target_at(action, &nodes, cam, cam_tr, p),
             _ => None,
         };
-        if let (Some(ent), Some(kind)) = (sel.0, target) {
-            commands.entity(ent).insert(world::chores::Job {
-                kind,
-                prog: 0.0,
-                chop_started: false,
-            });
+        if let Some(kind) = target {
+            for ent in &sel.1 {
+                commands.entity(*ent).insert(world::chores::Job {
+                    kind,
+                    prog: 0.0,
+                    chop_started: false,
+                });
+            }
         }
         return;
     }
@@ -945,34 +1057,50 @@ fn input(
         && mouse.just_pressed(MouseButton::Left)
     {
         // клик по жителю — выбрать; клик мимо — снять выбор
-        sel.0 = folks
+        let clicked = folks
             .iter()
             .map(|(e, tr, _)| (e, Vec2::new(tr.translation.x, tr.translation.z).distance(w)))
             .filter(|(_, d)| *d < 2.6)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(e, _)| e);
+        if keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight) {
+            if let Some(entity) = clicked {
+                if let Some(index) = sel.1.iter().position(|selected| *selected == entity) {
+                    sel.1.remove(index);
+                } else {
+                    sel.1.push(entity);
+                }
+                sel.0 = sel.1.first().copied();
+            }
+        } else {
+            sel.replace(clicked.into_iter().collect());
+        }
     }
     if net.role != net::Role::Client {
-        if let Some(ent) = sel.0 {
+        if !sel.1.is_empty() {
             for (k, job) in [
                 (KeyCode::KeyX, 0u8),
                 (KeyCode::KeyC, 1),
                 (KeyCode::KeyV, 2),
-                (KeyCode::KeyB, 3),
+                (KeyCode::KeyG, 3),
+                (KeyCode::KeyB, 4),
             ] {
                 if keys.just_pressed(k) {
-                    if job == 3 {
-                        world::chores::release(&mut commands, ent);
+                    if job == 4 {
+                        for ent in &sel.1 {
+                            world::chores::release(&mut commands, *ent);
+                        }
                         continue;
                     }
-                    let Ok((_, tr, _)) = folks.get(ent) else {
-                        continue;
-                    };
-                    let here = Vec2::new(tr.translation.x, tr.translation.z);
-                    let Some(j) = world::chores::pick(&nodes, here, job, &mut rng) else {
-                        continue;
-                    };
-                    commands.entity(ent).insert(j);
+                    for ent in &sel.1 {
+                        let Ok((_, tr, _)) = folks.get(*ent) else {
+                            continue;
+                        };
+                        let here = Vec2::new(tr.translation.x, tr.translation.z);
+                        if let Some(j) = world::chores::pick(&nodes, here, job, &mut rng) {
+                            commands.entity(*ent).insert(j);
+                        }
+                    }
                 }
             }
         }
@@ -1017,16 +1145,16 @@ fn camera(
     let right = Vec3::new(yaw.sin(), 0.0, -yaw.cos());
 
     let mut d = Vec2::ZERO;
-    if keys.pressed(KeyCode::ArrowLeft) {
+    if keys.pressed(KeyCode::ArrowLeft) || keys.pressed(KeyCode::KeyA) {
         d.x -= 1.0;
     }
-    if keys.pressed(KeyCode::ArrowRight) {
+    if keys.pressed(KeyCode::ArrowRight) || keys.pressed(KeyCode::KeyD) {
         d.x += 1.0;
     }
-    if keys.pressed(KeyCode::ArrowUp) {
+    if keys.pressed(KeyCode::ArrowUp) || keys.pressed(KeyCode::KeyW) {
         d.y += 1.0;
     }
-    if keys.pressed(KeyCode::ArrowDown) {
+    if keys.pressed(KeyCode::ArrowDown) || keys.pressed(KeyCode::KeyS) {
         d.y -= 1.0;
     }
     let mv = right * d.x + fwd * d.y;
@@ -1058,7 +1186,7 @@ fn camera(
         hud.dist = 78.0;
         hud.target = Vec2::ZERO;
     }
-    hud.target = hud.target.clamp(Vec2::splat(-130.0), Vec2::splat(130.0));
+    hud.target = hud.target.clamp(Vec2::splat(-250.0), Vec2::splat(250.0));
 
     let (yaw, pitch, dist) = (hud.yaw, hud.pitch, hud.dist);
     let focus = Vec3::new(hud.target.x, 2.5, hud.target.y);

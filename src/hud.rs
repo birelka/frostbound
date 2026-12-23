@@ -4,10 +4,11 @@ use crate::net::{self, Net, Role};
 use crate::world::{self, Kind, Plots};
 use crate::{Hud, Screen, Sess};
 use bevy::prelude::*;
-use bevy_egui::{egui, EguiContexts};
+use bevy::window::PrimaryWindow;
+use bevy_egui::{EguiContexts, egui};
 use frostbound::i18n::{self, tr, trf};
 use frostbound::sim::{
-    self, Cmd, Game, BLD_INFO, CAP, HEAT_BONUS, HEAT_NAMES, RES, UPGRADES, WIN_DAY,
+    self, BLD_INFO, CAP, Cmd, Game, HEAT_BONUS, HEAT_NAMES, RES, UPGRADES, WIN_DAY,
 };
 
 use egui::{Align2, Color32, RichText};
@@ -28,6 +29,14 @@ const RES_COL: [Color32; 5] = [
     Color32::from_rgb(176, 166, 150),
 ];
 const ACCENT: Color32 = Color32::from_rgb(255, 190, 110);
+
+fn focus_location(hud: &mut Hud, index: usize) {
+    let location = &sim::LOCS[index];
+    hud.target = world::locations::position(index);
+    hud.yaw = location.angle + std::f32::consts::FRAC_PI_2;
+    hud.pitch = 0.72;
+    hud.dist = 34.0;
+}
 
 // --- токены интерфейса -----------------------------------------------------
 // Сняты с фактических значений setup_style/frame/card, чтобы новая детализация
@@ -395,21 +404,46 @@ fn worker(
     dx: f32,
 ) {
     let Some(e) = sel.0 else { return };
-    let Ok((tfm, c)) = folks.get(e) else { return };
-    let here = Vec2::new(tfm.translation.x, tfm.translation.z);
+    let Ok((_, c)) = folks.get(e) else { return };
     let busy = match jobs.get(e) {
         Ok(j) => match j.kind {
             world::chores::JobKind::Chop(_) => tr("рубит дерево"),
             world::chores::JobKind::Mine(_) => tr("копает руду"),
+            world::chores::JobKind::Gather(_) => tr("собирает ягоды"),
             world::chores::JobKind::Explore(_) => tr("в разведке"),
             world::chores::JobKind::TargetChop => tr("выбирает дерево"),
             world::chores::JobKind::TargetMine => tr("выбирает руду"),
+            world::chores::JobKind::TargetGather => tr("выбирает ягоды"),
             world::chores::JobKind::TargetExplore => tr("выбирает точку"),
         },
         Err(_) => tr("ждет приказа"),
     };
-    let trees = nodes.nearest_tree(here, 320.0).is_some();
-    let ores = nodes.nearest_ore(here, 320.0).is_some();
+    let selected = if sel.1.is_empty() {
+        vec![e]
+    } else {
+        sel.1.clone()
+    };
+    let trees = selected.iter().any(|entity| {
+        folks.get(*entity).ok().is_some_and(|(transform, _)| {
+            nodes
+                .nearest_tree(
+                    Vec2::new(transform.translation.x, transform.translation.z),
+                    320.0,
+                )
+                .is_some()
+        })
+    });
+    let ores = selected.iter().any(|entity| {
+        folks.get(*entity).ok().is_some_and(|(transform, _)| {
+            nodes
+                .nearest_ore(
+                    Vec2::new(transform.translation.x, transform.translation.z),
+                    320.0,
+                )
+                .is_some()
+        })
+    });
+    let berries = !nodes.gatherables.is_empty();
     card(ctx, "worker", Align2::LEFT_TOP, [dx, 268.0], |ui| {
         ui.set_max_width(260.0);
         ui.label(
@@ -417,6 +451,12 @@ fn worker(
                 .size(14.5)
                 .color(ACCENT),
         );
+        if selected.len() > 1 {
+            ui.label(small(trf(
+                "Выбрана группа: {0} жителей",
+                &[selected.len().to_string()],
+            )));
+        }
         ui.horizontal(|ui| {
             ui.label(small(tr("Специальность:")));
             let spec = if c.spec == world::folk::NO_SPEC {
@@ -468,25 +508,35 @@ fn worker(
             for (kind, text, enabled) in [
                 (world::chores::JobKind::TargetChop, tr("Рубить"), trees),
                 (world::chores::JobKind::TargetMine, tr("Копать"), ores),
+                (
+                    world::chores::JobKind::TargetGather,
+                    tr("Собирать"),
+                    berries,
+                ),
                 (world::chores::JobKind::TargetExplore, tr("Разведка"), true),
             ] {
                 let b = ui.add_enabled(enabled, egui::Button::new(text));
                 if b.clicked() {
-                    ec.entity(e).insert(world::chores::Job {
-                        kind,
-                        prog: 0.0,
-                        chop_started: false,
-                    });
+                    for entity in &selected {
+                        ec.entity(*entity).insert(world::chores::Job {
+                            kind,
+                            prog: 0.0,
+                            chop_started: false,
+                        });
+                    }
                 }
             }
             if ui.button(tr("Отпустить")).clicked() {
-                world::chores::release(ec, e);
+                for entity in &selected {
+                    world::chores::release(ec, *entity);
+                }
             }
         });
         if let Ok(j) = jobs.get(e) {
             let hint = match j.kind {
                 world::chores::JobKind::TargetChop => Some("Кликните по дереву на карте"),
                 world::chores::JobKind::TargetMine => Some("Кликните по руде на карте"),
+                world::chores::JobKind::TargetGather => Some("Кликните по ягодному кусту"),
                 world::chores::JobKind::TargetExplore => Some("Кликните по месту для разведки"),
                 _ => None,
             };
@@ -1507,12 +1557,33 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
         frame().inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Карта земель")).size(19.0).strong().color(ACCENT));
+                if ui
+                    .selectable_label(hud.all_locations, tr("Осмотр всех локаций"))
+                    .clicked()
+                {
+                    hud.all_locations = !hud.all_locations;
+                }
+                if hud.all_locations {
+                    ui.menu_button(tr("Перейти к локации"), |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(380.0)
+                            .show(ui, |ui| {
+                                for (index, location) in sim::LOCS.iter().enumerate() {
+                                    if ui.button(tr(location.name)).clicked() {
+                                        focus_location(hud, index);
+                                        hud.show_map = false;
+                                    }
+                                }
+                            });
+                    });
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(tr("Закрыть · Esc")).clicked() {
                         hud.show_map = false;
                     }
                 });
             });
+            let all_locations = hud.all_locations;
             let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
             let p = ui.painter_at(rect);
             p.rect_filled(rect, PANEL_R, BG_MAP);
@@ -1542,7 +1613,7 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                 (0..sim::LOC_COUNT).any(|i| {
                     let ai = sim::LOCS[i].angle.rem_euclid(full);
                     let si = (ai / full * sectors as f32) as usize % sectors;
-                    g.loc_known(i) && si == s
+                    (all_locations || g.loc_known(i)) && si == s
                 })
             };
             // горные хребты: три луча-ломаных, от города к краю
@@ -1573,7 +1644,7 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                 if l.kind != 0 && l.kind != 2 {
                     continue;
                 }
-                if !g.loc_known(i) {
+                if !all_locations && !g.loc_known(i) {
                     continue;
                 }
                 let q = at(l.angle, rk(l.dist));
@@ -1642,7 +1713,7 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
             // exp_t тает от длительности к нулю: отряд сначала доходит, потом возвращается
             let phase = if going { (1.0 - g.exp_t / g.exp_dur.max(0.001)).clamp(0.0, 1.0) as f32 } else { 0.0 };
             for i in 0..sim::LOC_COUNT {
-                if !g.loc_known(i) {
+                if !all_locations && !g.loc_known(i) {
                     continue;
                 }
                 let l = &sim::LOCS[i];
@@ -1677,7 +1748,7 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                         hover = Some(i);
                     }
                 }
-                if g.loc_known(i) {
+                if all_locations || g.loc_known(i) {
                     loc_glyph(&p, pos, l.kind, loc_color(l.kind));
                     for d in 0..l.danger {
                         let q = pos + egui::vec2(6.0 + d as f32 * 5.0, -9.0);
@@ -1689,9 +1760,11 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                         p.circle_filled(c + (pos - c) * t, 3.6, Color32::from_rgb(255, 232, 176));
                         p.circle_stroke(c + (pos - c) * t, 3.6, egui::Stroke::new(1.0, Color32::from_rgb(80, 52, 16)));
                     }
-                    let label = if hover == Some(i) { 13.5 } else { 11.0 };
-                    p.text(pos + egui::vec2(0.0, 12.0), Align2::CENTER_TOP, tr(l.name), egui::FontId::proportional(label),
-                        if hover == Some(i) { Color32::from_rgb(240, 246, 255) } else { Color32::from_rgb(186, 200, 222) });
+                    if hover == Some(i) || !all_locations {
+                        let label = if hover == Some(i) { 13.5 } else { 11.0 };
+                        p.text(pos + egui::vec2(0.0, 12.0), Align2::CENTER_TOP, tr(l.name), egui::FontId::proportional(label),
+                            if hover == Some(i) { Color32::from_rgb(240, 246, 255) } else { Color32::from_rgb(186, 200, 222) });
+                    }
                 } else {
                     p.circle_filled(pos, 8.4, Color32::from_rgb(58, 64, 78));
                     p.circle_stroke(pos, 8.4, egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 160, 180, 120)));
@@ -1727,7 +1800,11 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
             ly += 10.0;
             let open = (0..sim::LOC_COUNT).filter(|&i| g.loc_known(i)).count();
             p.text(egui::pos2(lx, ly), Align2::LEFT_TOP,
-                trf("{0} из {1} мест", &[open.to_string(), sim::LOC_COUNT.to_string()]),
+                if all_locations {
+                    tr("Все локации доступны для осмотра").to_string()
+                } else {
+                    trf("{0} из {1} мест", &[open.to_string(), sim::LOC_COUNT.to_string()])
+                },
                 egui::FontId::proportional(11.5), Color32::from_rgb(176, 192, 216));
             ly += 18.0;
             if going {
@@ -1760,7 +1837,9 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
             if let (Some(i), Some(m)) = (hover, mpos) {
                 let l = &sim::LOCS[i];
                 let w = 236.0f32;
-                let hgt = if g.loc_known(i) { 148.0 } else { 46.0 };
+                let discovered = g.loc_known(i);
+                let visible = discovered || all_locations;
+                let hgt = if visible { 148.0 } else { 46.0 };
                 let mut q = egui::Rect::from_min_size(m + egui::vec2(16.0, 12.0), egui::vec2(w, hgt));
                 if q.max.x > rect.max.x - 4.0 {
                     q = q.translate(egui::vec2(-(w + 32.0), 0.0));
@@ -1771,7 +1850,7 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                 p.rect_filled(q, 10.0, Color32::from_rgba_unmultiplied(14, 21, 36, 244));
                 p.rect_stroke(q, 10.0, egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 180, 220, 70)), egui::StrokeKind::Inside);
                 let mut y = q.min.y + 8.0;
-                if g.loc_known(i) {
+                if visible {
                     p.text(egui::pos2(q.min.x + 10.0, y), Align2::LEFT_TOP, tr(l.name), egui::FontId::proportional(14.5), loc_color(l.kind));
                     y += 19.0;
                     p.text(egui::pos2(q.min.x + 10.0, y), Align2::LEFT_TOP,
@@ -1799,7 +1878,13 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                     }
                     y += 2.0;
                     p.text(egui::pos2(q.min.x + 10.0, y), Align2::LEFT_TOP,
-                        if g.exploring() { tr("отряд уже в пути") } else { tr("Клик — отправить отряд") },
+                        if !discovered {
+                            tr("Shift-клик — перейти к локации")
+                        } else if g.exploring() {
+                            tr("отряд уже в пути")
+                        } else {
+                            tr("Клик — отправить отряд")
+                        },
                         egui::FontId::proportional(10.5), Color32::from_rgb(150, 166, 190));
                 } else {
                     p.text(egui::pos2(q.min.x + 10.0, y), Align2::LEFT_TOP, tr("Неизвестное место"),
@@ -1810,8 +1895,9 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                 }
             }
             let msg = match hover {
-                Some(i) if !g.loc_known(i) => tr("Здесь ещё не ступала нога разведчика — отправьте разведку за кромку леса.").to_string(),
+                Some(i) if !g.loc_known(i) && !all_locations => tr("Здесь ещё не ступала нога разведчика — отправьте разведку за кромку леса.").to_string(),
                 None if going => tr("Отряд в пути…").to_string(),
+                _ if all_locations => tr("Shift-клик по месту — телепорт камеры; обычный клик отправляет экспедицию к открытому месту.").to_string(),
                 _ => tr("Клик по открытому месту — экспедиция. Неизвестные места серые, со знаком вопроса.").to_string(),
             };
             ui.label(small(msg));
@@ -1823,17 +1909,15 @@ fn map_panel(ctx: &egui::Context, g: &Game, cmds: &mut Vec<Cmd>, hud: &mut Hud) 
                         .min_by(|a, b| a.1.total_cmp(&b.1))
                         .map(|(i, _)| i);
                     if let Some(i) = near {
-                        if g.loc_known(i) {
-                            // Shift-клик по известной точке — перенос камеры к ориентиру локации.
-                            if ui.input(|input| input.modifiers.shift) {
-                                hud.target = world::locations::position(i);
-                                hud.yaw = sim::LOCS[i].angle;
-                                hud.pitch = 0.46;
-                                hud.dist = 38.0;
-                                hud.show_map = false;
-                            } else if !g.exploring() {
-                                cmds.push(Cmd::Explore(i as i32));
-                            }
+                        if ui.input(|input| input.modifiers.shift)
+                            && (g.loc_known(i) || all_locations)
+                        {
+                            // Shift-клик переносит камеру к физическому ориентиру локации.
+                            // Режим осмотра разрешает это и для ещё не открытых экспедицией мест.
+                            focus_location(hud, i);
+                            hud.show_map = false;
+                        } else if g.loc_known(i) && !g.exploring() {
+                            cmds.push(Cmd::Explore(i as i32));
                         }
                     }
                 }
@@ -2117,10 +2201,14 @@ fn play(
                             }
                             // название — отдельной ячейкой: в vertical() внутри Grid egui переносит
                             // текст по ширине соседней полоски, и слово рвётся на «Лесопил/ка»
-                            ui.label(
-                                RichText::new(format!("{} ×{}", tr(SHORT[b]), g.count[b]))
-                                    .size(FONT_MD),
-                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("{} ×{}", tr(SHORT[b]), g.count[b]))
+                                        .size(FONT_MD),
+                                )
+                                .wrap_mode(egui::TextWrapMode::Truncate),
+                            )
+                            .on_hover_text(tr(SHORT[b]));
                             ui.horizontal(|ui| {
                                 if ui
                                     .small_button("−")
@@ -2527,6 +2615,32 @@ fn play(
         });
     }
 
+    let hour = g.hour.rem_euclid(24.0);
+    let until_wave = (20.0 - hour).rem_euclid(24.0);
+    if !hud.show_map && (g.undead > 0 || until_wave <= 6.0) {
+        let (text, color, progress) = if g.undead > 0 {
+            let label = if g.undead_boss_active() {
+                trf("Босс нежити нападает · {0}", &[g.undead.to_string()])
+            } else {
+                trf("Нежить нападает · {0}", &[g.undead.to_string()])
+            };
+            (label, STATE_BAD, (g.undead as f32 / 12.0).clamp(0.08, 1.0))
+        } else {
+            (
+                trf("Ночная волна через {0} ч", &[until_wave.ceil().to_string()]),
+                STATE_WARN,
+                (1.0 - until_wave as f32 / 6.0).clamp(0.08, 1.0),
+            )
+        };
+        let y = if storm || d < 1.5 { 104.0 } else { 58.0 };
+        card(ctx, "undead-banner", Align2::CENTER_TOP, [0.0, y], |ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new(text).size(14.5).strong().color(color));
+                meter(ui, 180.0, 4.0, progress, color);
+            });
+        });
+    }
+
     // --- подсказка над участком (своя) ---
     if let (Some(i), Some(p)) = (hud.hover, ctx.input(|i| i.pointer.hover_pos())) {
         let ring = world::plot_ring(i);
@@ -2756,7 +2870,7 @@ const STEPS: [(&str, &str, bool, usize); 9] = [
     ),
     (
         "Камера и скорость",
-        "Правая кнопка мыши — поворот, колесо — масштаб, стрелки — сдвиг. Пробел — пауза, 1/2/3 — скорость. Удачи!",
+        "Правая кнопка мыши — поворот, колесо — масштаб, WASD или стрелки — сдвиг. Пробел — пауза, 1/2/3 — скорость. Удачи!",
         false,
         9,
     ),
@@ -2959,4 +3073,186 @@ fn wrap(text: &str, max: usize) -> Vec<String> {
         out.push(cur);
     }
     out
+}
+
+pub fn squad_overlays(
+    mut contexts: EguiContexts,
+    hud: Res<Hud>,
+    mut sel: ResMut<world::chores::Sel>,
+    mut squads: ResMut<world::chores::Squads>,
+    alive: Query<Entity, With<world::folk::Citizen>>,
+) -> Result {
+    if hud.screen != Screen::Play || hud.show_map || hud.clean {
+        return Ok(());
+    }
+    sel.1.retain(|entity| alive.get(*entity).is_ok());
+    sel.0 = sel.1.first().copied();
+    for group in &mut squads.groups {
+        group.retain(|entity| alive.get(*entity).is_ok());
+    }
+
+    let selected = sel.1.clone();
+    let mut next_selection = None;
+    let ctx = contexts.ctx_mut()?;
+    egui::Area::new(egui::Id::new("resident_squads"))
+        .order(egui::Order::Foreground)
+        .anchor(Align2::LEFT_BOTTOM, [10.0, -160.0])
+        .show(ctx, |ui| {
+            frame().show(ui, |ui| {
+                ui.label(small(tr("Выделение рамкой; Shift-клик добавляет жителей.")));
+                ui.horizontal_wrapped(|ui| {
+                    for index in 0..squads.groups.len() {
+                        let group = &squads.groups[index];
+                        if !group.is_empty() {
+                            let label = trf(
+                                "Отряд {0} · {1}",
+                                &[(index + 1).to_string(), group.len().to_string()],
+                            );
+                            if ui.button(label).clicked() {
+                                next_selection = Some(group.clone());
+                            }
+                        }
+                        if selected.len() > 1 {
+                            let label = trf("Сохранить в отряд {0}", &[(index + 1).to_string()]);
+                            if ui.small_button(label).clicked() {
+                                squads.groups[index] = selected.clone();
+                            }
+                        }
+                    }
+                });
+            });
+        });
+    if let Some(selection) = next_selection {
+        sel.replace(selection);
+    }
+    Ok(())
+}
+
+pub fn job_overlays(
+    mut contexts: EguiContexts,
+    hud: Res<Hud>,
+    drag: Res<world::chores::SelectionDrag>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cam_q: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    jobs: Query<(&Transform, &world::folk::Citizen, &world::chores::Job)>,
+    nodes: Res<world::nodes::Nodes>,
+) -> Result {
+    if hud.screen != Screen::Play || hud.show_map || hud.clean {
+        return Ok(());
+    }
+    let Ok((camera, camera_transform)) = cam_q.single() else {
+        return Ok(());
+    };
+    let ctx = contexts.ctx_mut()?;
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("resident_job_routes"),
+    ));
+    for (transform, citizen, job) in &jobs {
+        let here = Vec2::new(transform.translation.x, transform.translation.z);
+        let (target, label, color) = match job.kind {
+            world::chores::JobKind::Chop(id) => {
+                let Some(i) = nodes.tree_at(id) else { continue };
+                let tree = &nodes.trees[i];
+                (
+                    Vec3::new(tree.pos.x, tree.base_y + tree.s * 5.0, tree.pos.y),
+                    tr("Идёт рубить"),
+                    Color32::from_rgb(255, 190, 92),
+                )
+            }
+            world::chores::JobKind::Mine(id) => {
+                let Some(i) = nodes.ore_at(id) else { continue };
+                let ore = &nodes.ores[i];
+                (
+                    Vec3::new(
+                        ore.pos.x,
+                        world::nature::terrain_h(ore.pos.x, ore.pos.y) + 1.2,
+                        ore.pos.y,
+                    ),
+                    tr("Идёт копать"),
+                    Color32::from_rgb(114, 208, 236),
+                )
+            }
+            world::chores::JobKind::Gather(id) => {
+                let Some(i) = nodes.gatherable_at(id) else {
+                    continue;
+                };
+                let berry = &nodes.gatherables[i];
+                (
+                    Vec3::new(
+                        berry.pos.x,
+                        world::nature::terrain_h(berry.pos.x, berry.pos.y) + 0.6,
+                        berry.pos.y,
+                    ),
+                    tr("Идёт собирать"),
+                    Color32::from_rgb(180, 218, 132),
+                )
+            }
+            world::chores::JobKind::Explore(target) => (
+                Vec3::new(
+                    target.x,
+                    world::nature::terrain_h(target.x, target.y) + 0.6,
+                    target.y,
+                ),
+                tr("Идёт в разведку"),
+                Color32::from_rgb(154, 218, 164),
+            ),
+            _ => continue,
+        };
+        if here.distance(Vec2::new(target.x, target.z)) <= 2.7 {
+            continue;
+        }
+        let start = Vec3::new(
+            transform.translation.x,
+            transform.translation.y + citizen.h * 1.25,
+            transform.translation.z,
+        );
+        let Ok(start) = camera.world_to_viewport(camera_transform, start) else {
+            continue;
+        };
+        let Ok(end) = camera.world_to_viewport(camera_transform, target) else {
+            continue;
+        };
+        let (start, end) = (egui::pos2(start.x, start.y), egui::pos2(end.x, end.y));
+        let direction = (end - start).normalized();
+        let side = egui::vec2(-direction.y, direction.x);
+        painter.line_segment([start, end], egui::Stroke::new(2.2, color));
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                end,
+                end - direction * 9.0 + side * 4.0,
+                end - direction * 9.0 - side * 4.0,
+            ],
+            color,
+            egui::Stroke::NONE,
+        ));
+        let mid = start + (end - start) * 0.58 + egui::vec2(0.0, -12.0);
+        let font = egui::FontId::proportional(12.0);
+        let text = painter.layout_no_wrap(label.to_string(), font.clone(), color);
+        let rect = egui::Rect::from_center_size(mid, text.size() + egui::vec2(12.0, 6.0));
+        painter.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 22, 34, 220));
+        painter.rect_stroke(
+            rect,
+            5.0,
+            egui::Stroke::new(1.0, color),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(mid, Align2::CENTER_CENTER, label, font, color);
+    }
+    if mouse.pressed(MouseButton::Left) {
+        if let (Some(start), Ok(window)) = (drag.start, windows.single()) {
+            if let Some(cursor) = window.cursor_position() {
+                let min = egui::pos2(start.x.min(cursor.x), start.y.min(cursor.y));
+                let max = egui::pos2(start.x.max(cursor.x), start.y.max(cursor.y));
+                painter.rect_stroke(
+                    egui::Rect::from_min_max(min, max),
+                    2.0,
+                    egui::Stroke::new(1.5, Color32::from_rgb(255, 210, 128)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+    }
+    Ok(())
 }

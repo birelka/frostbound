@@ -299,6 +299,10 @@ pub struct Leg;
 pub struct Body;
 #[derive(Component)]
 pub struct Frost;
+#[derive(Component)]
+pub struct NightMarker;
+#[derive(Component)]
+pub struct SelectionMarker(pub Entity);
 /// Любая деталь жителя: одна выборка на ноги, тело, иней, кисти и маркеры.
 #[derive(Component)]
 pub struct Part {
@@ -1196,9 +1200,36 @@ pub fn spawn_citizen(
         K_FROST,
         h,
     );
-    commands
-        .entity(root)
-        .add_children(&[body, legs[0], legs[1], hands[0], hands[1], frost]);
+    let night_marker = commands
+        .spawn((
+            Mesh3d(art.m.ring.clone()),
+            MeshMaterial3d(art.glow_ring.clone()),
+            Transform::from_xyz(0.0, 0.08, 0.0).with_scale(Vec3::splat(0.78)),
+            Visibility::Hidden,
+            NightMarker,
+            bevy::light::NotShadowCaster,
+        ))
+        .id();
+    let selection_marker = commands
+        .spawn((
+            Mesh3d(art.m.ring.clone()),
+            MeshMaterial3d(art.glow_ring.clone()),
+            Transform::from_xyz(0.0, 0.1, 0.0).with_scale(Vec3::splat(1.55)),
+            Visibility::Hidden,
+            SelectionMarker(root),
+            bevy::light::NotShadowCaster,
+        ))
+        .id();
+    commands.entity(root).add_children(&[
+        body,
+        legs[0],
+        legs[1],
+        hands[0],
+        hands[1],
+        frost,
+        night_marker,
+        selection_marker,
+    ]);
     // маркеры для внешних систем: ноги, тело и иней различимы и без Part
     commands.entity(body).insert(Body);
     commands.entity(frost).insert(Frost);
@@ -1241,6 +1272,31 @@ pub fn spawn_citizen(
         skill: 0.12 + rng.f() * 0.22,
     });
     root
+}
+
+pub fn night_markers(sess: Res<Sess>, mut q: Query<&mut Visibility, With<NightMarker>>) {
+    let hour = sess.game.hour.rem_euclid(24.0);
+    let visible = hour >= 19.0 || hour < 6.0;
+    for mut visibility in &mut q {
+        *visibility = if visible {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+}
+
+pub fn selected_markers(
+    sel: Res<super::chores::Sel>,
+    mut q: Query<(&SelectionMarker, &mut Visibility)>,
+) {
+    for (marker, mut visibility) in &mut q {
+        *visibility = if sel.1.contains(&marker.0) {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
 }
 
 pub fn citizens(

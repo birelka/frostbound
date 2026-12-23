@@ -25,6 +25,13 @@ pub struct Ore {
     pub ent: Entity,
 }
 
+pub struct Gatherable {
+    pub id: u32,
+    pub pos: Vec2,
+    pub food: f64,
+    pub ent: Entity,
+}
+
 #[derive(Component)]
 pub struct FallingTree {
     pub life: f32,
@@ -78,6 +85,7 @@ pub fn update_falling_trees(
 pub struct Nodes {
     pub trees: Vec<Tree>,
     pub ores: Vec<Ore>,
+    pub gatherables: Vec<Gatherable>,
     next: u32,
 }
 
@@ -91,6 +99,9 @@ impl Nodes {
     }
     pub fn ore_at(&self, id: u32) -> Option<usize> {
         self.ores.iter().position(|o| o.id == id)
+    }
+    pub fn gatherable_at(&self, id: u32) -> Option<usize> {
+        self.gatherables.iter().position(|n| n.id == id)
     }
     /// Ближайшее стоящее дерево не дальше `max` от `from`.
     pub fn nearest_tree(&self, from: Vec2, max: f32) -> Option<u32> {
@@ -139,6 +150,26 @@ pub fn note_tree(
         base_y,
         base_rotation,
     });
+}
+
+pub fn note_gatherable(nodes: &mut Nodes, pos: Vec2, ent: Entity) {
+    let id = nodes.fresh();
+    nodes.gatherables.push(Gatherable {
+        id,
+        pos,
+        food: 4.0,
+        ent,
+    });
+}
+
+pub fn gather(commands: &mut Commands, blocks: &mut Blockers, nodes: &mut Nodes, id: u32) -> f64 {
+    let Some(i) = nodes.gatherable_at(id) else {
+        return 0.0;
+    };
+    let bush = nodes.gatherables.swap_remove(i);
+    commands.entity(bush.ent).despawn();
+    blocks.remove_near(bush.pos, 1.2);
+    bush.food
 }
 
 /// Свалить дерево: меш уходит, препятствие снимается, на пне остаётся пенёк.

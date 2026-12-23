@@ -66,9 +66,8 @@ pub fn warm_at(g: &frostbound::sim::Game, pos: Vec2) -> bool {
             pos.distance_squared(campfire_pos(i)) <= CAMPFIRE_WARM_RADIUS * CAMPFIRE_WARM_RADIUS
         })
         || g.fires.iter().enumerate().any(|(i, lit)| {
-            *lit
-                && pos.distance_squared(fire_slot_pos(i))
-                    <= FIRE_SLOT_WARM_RADIUS * FIRE_SLOT_WARM_RADIUS
+            *lit && pos.distance_squared(fire_slot_pos(i))
+                <= FIRE_SLOT_WARM_RADIUS * FIRE_SLOT_WARM_RADIUS
         })
 }
 
@@ -782,6 +781,7 @@ pub fn setup(
     let snow_layer = layer::SnowLayer::new(&mut commands, &mut meshes, &art);
     commands.insert_resource(snow_layer);
     chores::spawn_marker(&mut commands, &art);
+    chores::spawn_target_marker(&mut commands, &art);
     spawn_plots(&mut commands, &art);
     spawn_tents(&mut commands, &art);
 

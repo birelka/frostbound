@@ -2,9 +2,10 @@
 //! или разведывать окрестности. Система идёт ПОСЛЕ `folk::citizens` и подменяет
 //! `target` приказного жителя — сам бродить он перестаёт.
 use super::folk::Citizen;
+use super::nature::terrain_h;
 use super::nodes::{self, Nodes, ShakingTree};
 use super::{Art, Blockers};
-use crate::{Rng, Sess};
+use crate::{HoverNode, Rng, Sess};
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 
@@ -13,9 +14,11 @@ use std::f32::consts::TAU;
 pub enum JobKind {
     Chop(u32),
     Mine(u32),
+    Gather(u32),
     Explore(Vec2),
     TargetChop,
     TargetMine,
+    TargetGather,
     TargetExplore,
 }
 
@@ -32,6 +35,16 @@ pub fn pick(nodes: &Nodes, from: Vec2, kind: u8, rng: &mut Rng) -> Option<Job> {
     let k = match kind {
         0 => nodes.nearest_tree(from, 320.0).map(JobKind::Chop),
         1 => nodes.nearest_ore(from, 320.0).map(JobKind::Mine),
+        3 => nodes
+            .gatherables
+            .iter()
+            .filter(|node| node.pos.distance(from) <= 320.0)
+            .min_by(|a, b| {
+                a.pos
+                    .distance_squared(from)
+                    .total_cmp(&b.pos.distance_squared(from))
+            })
+            .map(|node| JobKind::Gather(node.id)),
         _ => {
             let a = rng.f() * TAU;
             let r = rng.range(86.0, 150.0);
@@ -50,8 +63,12 @@ fn head_to(kind: JobKind, nodes: &Nodes) -> Option<Vec2> {
     match kind {
         JobKind::Chop(id) => nodes.tree_at(id).map(|i| nodes.trees[i].pos),
         JobKind::Mine(id) => nodes.ore_at(id).map(|i| nodes.ores[i].pos),
+        JobKind::Gather(id) => nodes.gatherable_at(id).map(|i| nodes.gatherables[i].pos),
         JobKind::Explore(p) => Some(p),
-        JobKind::TargetChop | JobKind::TargetMine | JobKind::TargetExplore => None,
+        JobKind::TargetChop
+        | JobKind::TargetMine
+        | JobKind::TargetGather
+        | JobKind::TargetExplore => None,
     }
 }
 
@@ -78,7 +95,10 @@ pub fn jobs(
         let here = Vec2::new(tr.translation.x, tr.translation.z);
         if matches!(
             job.kind,
-            JobKind::TargetChop | JobKind::TargetMine | JobKind::TargetExplore
+            JobKind::TargetChop
+                | JobKind::TargetMine
+                | JobKind::TargetExplore
+                | JobKind::TargetGather
         ) {
             c.chopping = false;
             continue;
@@ -148,6 +168,16 @@ pub fn jobs(
                     }
                 }
             }
+            JobKind::Gather(id) => {
+                c.chopping = false;
+                if job.prog >= 2.0 {
+                    let got = nodes::gather(&mut commands, &mut blocks, &mut nodes, id);
+                    s.game.res[2] = (s.game.res[2] + got).min(s.game.cap(2));
+                    s.game
+                        .note("Собраны ягоды: +{0} еды.", &[got.round().to_string()]);
+                    commands.entity(e).remove::<Job>();
+                }
+            }
             JobKind::Explore(_) => {
                 c.chopping = false;
                 if job.prog >= 5.0 {
@@ -160,7 +190,10 @@ pub fn jobs(
                     commands.entity(e).remove::<Job>();
                 }
             }
-            JobKind::TargetChop | JobKind::TargetMine | JobKind::TargetExplore => {}
+            JobKind::TargetChop
+            | JobKind::TargetMine
+            | JobKind::TargetGather
+            | JobKind::TargetExplore => {}
         }
     }
 }
@@ -230,10 +263,36 @@ pub fn dev_work(
 
 /// Выбранный мышью житель.
 #[derive(Resource, Default)]
-pub struct Sel(pub Option<Entity>);
+pub struct Sel(pub Option<Entity>, pub Vec<Entity>);
+
+impl Sel {
+    pub fn replace(&mut self, entities: Vec<Entity>) {
+        let mut unique = Vec::with_capacity(entities.len());
+        for entity in entities {
+            if !unique.contains(&entity) {
+                unique.push(entity);
+            }
+        }
+        self.0 = unique.first().copied();
+        self.1 = unique;
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct Squads {
+    pub groups: [Vec<Entity>; 4],
+}
+
+#[derive(Resource, Default)]
+pub struct SelectionDrag {
+    pub start: Option<Vec2>,
+}
 
 #[derive(Component)]
 pub struct Mark;
+
+#[derive(Component)]
+pub struct TargetMark;
 
 /// Единственное кольцо-подсветка: прячется, когда никто не выбран.
 pub fn spawn_marker(commands: &mut Commands, art: &Art) {
@@ -244,6 +303,65 @@ pub fn spawn_marker(commands: &mut Commands, art: &Art) {
         Mark,
         Visibility::Hidden,
     ));
+}
+
+pub fn spawn_target_marker(commands: &mut Commands, art: &Art) {
+    commands.spawn((
+        Mesh3d(art.m.ring.clone()),
+        MeshMaterial3d(art.glow_ring.clone()),
+        Transform::from_xyz(0.0, -50.0, 0.0),
+        TargetMark,
+        Visibility::Hidden,
+        bevy::light::NotShadowCaster,
+    ));
+}
+
+pub fn move_target_marker(
+    hover: Res<HoverNode>,
+    nodes: Res<Nodes>,
+    mut marker: Single<(&mut Transform, &mut Visibility), With<TargetMark>>,
+) {
+    let (transform, visibility) = &mut *marker;
+    let target = match hover.0 {
+        Some(JobKind::Chop(id)) => nodes.tree_at(id).map(|i| {
+            let tree = &nodes.trees[i];
+            (
+                Vec3::new(
+                    tree.pos.x,
+                    terrain_h(tree.pos.x, tree.pos.y) + 0.08,
+                    tree.pos.y,
+                ),
+                (tree.s * 1.8).clamp(1.0, 3.2),
+            )
+        }),
+        Some(JobKind::Mine(id)) => nodes.ore_at(id).map(|i| {
+            let ore = &nodes.ores[i];
+            (
+                Vec3::new(ore.pos.x, terrain_h(ore.pos.x, ore.pos.y) + 0.08, ore.pos.y),
+                2.2,
+            )
+        }),
+        Some(JobKind::Gather(id)) => nodes.gatherable_at(id).map(|i| {
+            let berry = &nodes.gatherables[i];
+            (
+                Vec3::new(
+                    berry.pos.x,
+                    terrain_h(berry.pos.x, berry.pos.y) + 0.08,
+                    berry.pos.y,
+                ),
+                1.7,
+            )
+        }),
+        _ => None,
+    };
+    if let Some((position, scale)) = target {
+        transform.translation = position;
+        transform.scale = Vec3::splat(scale);
+        **visibility = Visibility::Visible;
+    } else {
+        transform.translation.y = -50.0;
+        **visibility = Visibility::Hidden;
+    }
 }
 
 /// Кольцо следует за выбранным жителем и гаснет, если тот умер или приказ снят.
@@ -262,5 +380,66 @@ pub fn move_marker(
             tr.translation.y = -50.0;
             **vis = Visibility::Hidden;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::nodes::{Gatherable, Ore};
+
+    #[test]
+    fn mine_and_gather_orders_choose_the_nearest_available_resource() {
+        let mut nodes = Nodes::default();
+        nodes.ores = vec![
+            Ore {
+                id: 11,
+                pos: Vec2::new(12.0, 0.0),
+                iron: 10.0,
+                ent: Entity::PLACEHOLDER,
+            },
+            Ore {
+                id: 12,
+                pos: Vec2::new(3.0, 0.0),
+                iron: 10.0,
+                ent: Entity::PLACEHOLDER,
+            },
+        ];
+        nodes.gatherables = vec![
+            Gatherable {
+                id: 21,
+                pos: Vec2::new(9.0, 0.0),
+                food: 4.0,
+                ent: Entity::PLACEHOLDER,
+            },
+            Gatherable {
+                id: 22,
+                pos: Vec2::new(2.0, 0.0),
+                food: 4.0,
+                ent: Entity::PLACEHOLDER,
+            },
+        ];
+        let mut rng = Rng(1);
+
+        assert!(matches!(
+            pick(&nodes, Vec2::ZERO, 1, &mut rng).map(|job| job.kind),
+            Some(JobKind::Mine(12))
+        ));
+        assert!(matches!(
+            pick(&nodes, Vec2::ZERO, 3, &mut rng).map(|job| job.kind),
+            Some(JobKind::Gather(22))
+        ));
+    }
+
+    #[test]
+    fn group_selection_discards_duplicate_residents() {
+        let mut world = World::new();
+        let first = world.spawn_empty().id();
+        let second = world.spawn_empty().id();
+        let mut selection = Sel::default();
+        selection.replace(vec![first, second, first]);
+
+        assert_eq!(selection.0, Some(first));
+        assert_eq!(selection.1, vec![first, second]);
     }
 }

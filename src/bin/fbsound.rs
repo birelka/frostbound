@@ -19,12 +19,12 @@
 // поэтому половина их публичных функций здесь не вызывается намеренно
 #![allow(dead_code)]
 
-#[path = "../audio/synth.rs"]
-mod synth;
-#[path = "../audio/sfx.rs"]
-mod sfx;
 #[path = "../audio/music.rs"]
 mod music;
+#[path = "../audio/sfx.rs"]
+mod sfx;
+#[path = "../audio/synth.rs"]
+mod synth;
 
 use synth::Sound;
 
@@ -198,7 +198,10 @@ fn parse(text: &str) -> (Vec<Event>, Vec<String>) {
         };
         match event {
             Some(e) => events.push(e),
-            None => bad.push(format!("строка {}: {line} — имя или число не подошли", n + 1)),
+            None => bad.push(format!(
+                "строка {}: {line} — имя или число не подошли",
+                n + 1
+            )),
         }
     }
     (events, bad)

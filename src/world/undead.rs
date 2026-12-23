@@ -1,4 +1,3 @@
-use super::Art;
 use super::geom::*;
 use super::nature::terrain_h;
 use crate::Sess;
@@ -23,16 +22,25 @@ fn undead_mesh(kind: u8) -> Mesh {
     let (flesh, dark_flesh, cloth, rag) = match kind {
         1 => (c(96, 104, 78), c(48, 58, 46), c(62, 38, 36), c(94, 68, 48)),
         2 => (c(74, 82, 66), c(34, 42, 38), c(36, 39, 44), c(54, 48, 52)),
+        3 => (c(122, 76, 72), c(42, 35, 38), c(54, 43, 48), c(96, 55, 48)),
         _ => (c(62, 78, 64), c(42, 52, 48), c(48, 45, 50), c(78, 54, 48)),
     };
-    let body_scale = if kind == 2 {
+    let body_scale = if kind == 3 {
+        1.58
+    } else if kind == 2 {
         1.18
     } else if kind == 1 {
         0.86
     } else {
         1.0
     };
-    let leg_scale = if kind == 2 { 1.12 } else { 1.0 };
+    let leg_scale = if kind == 3 {
+        1.5
+    } else if kind == 2 {
+        1.12
+    } else {
+        1.0
+    };
 
     b.sized(
         &capsule,
@@ -43,7 +51,15 @@ fn undead_mesh(kind: u8) -> Mesh {
     b.sized(
         &sphere,
         Vec3::new(0.0, 1.94 * body_scale, 0.0),
-        Vec3::splat((if kind == 2 { 0.82 } else { 0.72 }) * body_scale),
+        Vec3::splat(
+            (if kind == 3 {
+                1.0
+            } else if kind == 2 {
+                0.82
+            } else {
+                0.72
+            }) * body_scale,
+        ),
         flesh,
     );
     b.sized(
@@ -110,16 +126,22 @@ pub fn update_undead(
     mut commands: Commands,
     sess: Res<Sess>,
     time: Res<Time>,
-    art: Res<Art>,
     mut meshes: ResMut<Assets<Mesh>>,
-    lights: Query<(&PointLight, &GlobalTransform), Without<Undead>>,
-    mut entities: Query<(Entity, &Undead, &mut Transform, &mut Visibility)>,
-    mut meshes_local: Local<Option<[Handle<Mesh>; 3]>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut entities: Query<(
+        Entity,
+        &mut Undead,
+        &mut Transform,
+        &mut Visibility,
+        &mut Mesh3d,
+    )>,
+    mut meshes_local: Local<Option<[Handle<Mesh>; 4]>>,
+    mut material_local: Local<Option<Handle<StandardMaterial>>>,
 ) {
     let game = &sess.game;
     let count = game.undead.min(MAX_UNDEAD as u32) as usize;
     if count == 0 {
-        for (_, _, _, mut visibility) in &mut entities {
+        for (_, _, _, mut visibility, _) in &mut entities {
             *visibility = Visibility::Hidden;
         }
         return;
@@ -130,20 +152,31 @@ pub fn update_undead(
             meshes.add(undead_mesh(0)),
             meshes.add(undead_mesh(1)),
             meshes.add(undead_mesh(2)),
+            meshes.add(undead_mesh(3)),
         ]
     });
+    let undead_material = material_local.get_or_insert_with(|| {
+        materials.add(StandardMaterial {
+            unlit: true,
+            ..default()
+        })
+    });
     let mut present = [false; MAX_UNDEAD];
-    for (_, undead, _, _) in &mut entities {
+    for (_, undead, _, _, _) in &mut entities {
         if undead.index < MAX_UNDEAD {
             present[undead.index] = true;
         }
     }
     for (index, exists) in present.iter().enumerate().take(count) {
         if !exists {
-            let kind = (index % 3) as u8;
+            let kind = if game.undead_boss_active() && index == 0 {
+                3
+            } else {
+                (index % 3) as u8
+            };
             commands.spawn((
                 Mesh3d(handles[kind as usize].clone()),
-                MeshMaterial3d(art.solid.clone()),
+                MeshMaterial3d(undead_material.clone()),
                 Transform::IDENTITY,
                 Visibility::Hidden,
                 NotShadowCaster,
@@ -157,26 +190,38 @@ pub fn update_undead(
     }
 
     let progress = game.undead_progress.clamp(0.0, 1.35) as f32;
-    for (_, undead, mut transform, mut visibility) in &mut entities {
+    let fire_target = game
+        .fires
+        .iter()
+        .position(|lit| *lit)
+        .map(super::fire_slot_pos)
+        .unwrap_or(Vec2::ZERO);
+    for (_, mut undead, mut transform, mut visibility, mut mesh) in &mut entities {
         if undead.index >= count {
             *visibility = Visibility::Hidden;
             continue;
+        }
+        let boss = game.undead_boss_active() && undead.index == 0;
+        let kind = if boss { 3 } else { (undead.index % 3) as u8 };
+        if undead.kind != kind {
+            undead.kind = kind;
+            mesh.0 = handles[kind as usize].clone();
         }
         let site = if undead.index % 2 == 0 {
             sim::MAIN_MINE
         } else {
             sim::MAIN_CAVE
         };
-        let angle = sim::LOCS[site].angle + (undead.index as f32 * 2.399).sin() * 0.17;
-        let radius = (132.0 - progress * 86.0 + (undead.index % 3) as f32 * 2.5).max(22.0);
-        let x = angle.cos() * radius;
-        let z = angle.sin() * radius;
+        let source = Vec2::new(sim::LOCS[site].angle.cos(), sim::LOCS[site].angle.sin()) * 132.0;
+        let offset = Vec2::new(
+            (undead.index as f32 * 2.399).cos(),
+            (undead.index as f32 * 2.399).sin(),
+        ) * (1.0 + (undead.index % 3) as f32 * 0.8);
+        let arrival = (progress - undead.index as f32 * 0.018).clamp(0.0, 1.0);
+        let target = fire_target + offset;
+        let p = source.lerp(target, arrival);
+        let (x, z) = (p.x, p.y);
         let position = Vec3::new(x, terrain_h(x, z) + 0.05, z);
-        let lit = lights.iter().any(|(light, light_transform)| {
-            light.intensity > 1_000.0
-                && light_transform.translation().distance(position) < light.range
-        });
-
         transform.translation = position;
         let speed = if undead.kind == 1 {
             4.8
@@ -189,6 +234,7 @@ pub fn update_undead(
         let base_scale = match undead.kind {
             1 => 0.88,
             2 => 1.16,
+            3 => 1.04,
             _ => 0.98,
         };
         transform.translation.y += gait.abs() * if undead.kind == 1 { 0.08 } else { 0.035 };
@@ -197,10 +243,6 @@ pub fn update_undead(
             .looking_at(Vec3::ZERO, Vec3::Y)
             .rotation
             * Quat::from_rotation_z(gait * if undead.kind == 1 { 0.075 } else { 0.035 });
-        *visibility = if lit {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        };
+        *visibility = Visibility::Visible;
     }
 }

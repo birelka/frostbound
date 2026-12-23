@@ -63,6 +63,10 @@ pub fn terrain_h(x: f32, z: f32) -> f32 {
     (dune + ridge * ridge * 7.0 * amp + swell - 1.6 + drift) * t
 }
 
+fn within_location_clearing(p: Vec2, radius: f32) -> bool {
+    (0..sim::LOC_COUNT).any(|index| p.distance(super::locations::position(index)) < radius)
+}
+
 /// Цвет земли в точке без учёта склона: нужен слою снега, чтобы по краю он сливался с землёй.
 pub fn ground_tint(x: f32, z: f32) -> Color {
     let (ox, oz, _) = relief();
@@ -755,6 +759,9 @@ pub fn spawn_nature(
         {
             continue;
         }
+        if within_location_clearing(p, 20.0) {
+            continue;
+        }
         if !scatter.insert(p) {
             continue;
         }
@@ -795,21 +802,32 @@ pub fn spawn_nature(
         let a = rng.f() * TAU;
         let r = CLEAR_R - 5.0 + (FOREST_R - CLEAR_R + 5.0) * ops::sqrt(rng.f());
         let p = Vec2::new(a.cos() * r, a.sin() * r);
+        if within_location_clearing(p, 18.0) {
+            continue;
+        }
         if !scatter.insert(p) {
             continue;
         }
         placed += 1;
         let s = rng.range(0.7, 1.7);
         blocks.push(p, s * 0.6 + 0.25);
-        commands.spawn((
-            Mesh3d(bushes[(rng.f() * 3.0) as usize % 3].clone()),
-            MeshMaterial3d(art.solid.clone()),
-            Transform {
-                translation: Vec3::new(p.x, terrain_h(p.x, p.y) - 0.1, p.y),
-                rotation: Quat::from_rotation_y(rng.f() * TAU),
-                scale: Vec3::splat(s),
-            },
-        ));
+        let variant = (rng.f() * 3.0) as usize % 3;
+        let bush = commands
+            .spawn((
+                Mesh3d(bushes[variant].clone()),
+                MeshMaterial3d(art.solid.clone()),
+                Transform {
+                    translation: Vec3::new(p.x, terrain_h(p.x, p.y) - 0.1, p.y),
+                    rotation: Quat::from_rotation_y(rng.f() * TAU),
+                    scale: Vec3::splat(s),
+                },
+            ))
+            .id();
+        if variant == 2 {
+            if let Some(nodes) = nodes.as_mut() {
+                super::nodes::note_gatherable(nodes, p, bush);
+            }
+        }
     }
 
     let mut scatter = Scatter::new(7.0, 5.0);
@@ -821,6 +839,9 @@ pub fn spawn_nature(
         let a = rng.f() * TAU;
         let r = CLEAR_R - 8.0 + (FOREST_R - CLEAR_R + 8.0) * ops::sqrt(rng.f());
         let p = Vec2::new(a.cos() * r, a.sin() * r);
+        if within_location_clearing(p, 15.0) {
+            continue;
+        }
         if !scatter.insert(p) {
             continue;
         }
@@ -855,6 +876,9 @@ pub fn spawn_nature(
         if r < CLEAR_R && rng.f() < 0.5 {
             continue;
         }
+        if within_location_clearing(p, 13.0) {
+            continue;
+        }
         if !scatter.insert(p) {
             continue;
         }
@@ -881,6 +905,9 @@ pub fn spawn_nature(
         let a = rng.f() * TAU;
         let r = CLEAR_R - 12.0 + (FOREST_R - CLEAR_R + 12.0) * ops::sqrt(rng.f());
         let p = Vec2::new(a.cos() * r, a.sin() * r);
+        if within_location_clearing(p, 10.0) {
+            continue;
+        }
         if !scatter.insert(p) {
             continue;
         }
@@ -901,6 +928,9 @@ pub fn spawn_nature(
         let a = rng.f() * TAU;
         let r = 20.0 + (FOREST_R - 20.0) * ops::sqrt(rng.f());
         let (x, z) = (a.cos() * r, a.sin() * r);
+        if within_location_clearing(Vec2::new(x, z), 14.0) {
+            continue;
+        }
         let s = rng.range(3.0, 11.0);
         commands.spawn((
             Mesh3d(drift.clone()),
