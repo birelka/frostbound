@@ -1,7 +1,11 @@
 # История изменений
 
-Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версия — семантическое
-регулирование. Всё, что ниже, относится к текущему состоянию `main`.
+Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — по [SemVer](https://semver.org/lang/ru/).
+Выпуски 0.x относятся к оригинальной игре на Bevy.
+
+## 2.0.0 · FrostBound Remake 2.0
+
+[Русский](docs/remake/changes.ru.md) · [English](docs/remake/changes.en.md) · [Deutsch](docs/remake/changes.de.md) · [Українська](docs/remake/changes.uk.md)
 
 ## 0.7.0 — 2026-12-22
 
